@@ -4,7 +4,8 @@ Telegram: the owner creates a bot with @BotFather, pastes its token in
 Settings, then sends the pairing code to that bot. From then on only that
 one chat may give commands; everybody else is ignored.
 
-Commands: /status, /start, /stop (keeps positions), /stop close, /help.
+Commands: /status, /positions, /start, /stop (keeps positions) and /stop close.
+Anything else gets the list of commands.
 
 Discord: a channel webhook receives the same messages. Webhooks cannot
 read replies, so Discord has no commands.
