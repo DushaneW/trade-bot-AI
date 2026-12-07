@@ -5,7 +5,8 @@ against what the price actually did. Each analyst keeps three records:
 
   * overall,
   * per market (an analyst who reads BTC well may read SOL badly),
-  * per regime ("trend" or "chop": trend tools shine in trends and mislead in noise).
+  * per regime (trend, revert, noise or shock, from `state.measure`: trend tools shine in trends and
+    mislead in noise).
 
 Records are not plain hit counts. A call counts for more when the analyst was
 confident and when the move that followed was large, and older calls fade
@@ -30,13 +31,13 @@ import math
 from dataclasses import dataclass, field
 
 from .bots import Consensus, Reading
+from .state import REGIMES
 
 NEUTRAL_BAND = 0.15
 MIN_WEIGHT, MAX_WEIGHT = 0.2, 2.0
 PRIOR = 5       # pseudo-calls at 50% for the overall record
 SHRINK = 15     # pseudo-calls at the overall accuracy for each specific record
 DECAY = 0.995   # each new call shrinks the weight of everything before it; half-life about 140 calls
-REGIMES = ("trend", "chop")
 
 LEARN_RATE = 0.05
 L2 = 0.001
@@ -120,10 +121,6 @@ def weight_of(accuracy: float) -> float:
     return max(MIN_WEIGHT, min(MAX_WEIGHT, 1 + (accuracy - 0.5) * 6))
 
 
-def regime_of(efficiency: float) -> str:
-    return "trend" if efficiency > 0.35 else "chop"
-
-
 @dataclass
 class Blender:
     """Online logistic regression: analysts' signed readings in, chance of a rise out."""
@@ -188,7 +185,8 @@ class Council:
             row = {"name": ctx[2:], "accuracy": rep.shrunk(overall), "calls": rep.calls}
             (markets if ctx.startswith("m:") else regimes).append(row)
         markets.sort(key=lambda r: -r["calls"])
-        return {"markets": markets, "regimes": sorted(regimes, key=lambda r: r["name"] != "trend")}
+        order = {name: i for i, name in enumerate(REGIMES)}
+        return {"markets": markets, "regimes": sorted(regimes, key=lambda r: order.get(r["name"], len(order)))}
 
     # ------------------------------------------------------------------ hearing and scoring
 

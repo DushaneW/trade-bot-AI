@@ -19,11 +19,12 @@ from .bots import ANALYSTS, STRATEGIES, TRADERS, Analyst, PositionView, Series, 
 from .bus import Bus
 from .connectors import Connector, KeyCheck, build
 from .connectors.base import StopState
-from .learning import Council, Reputation, regime_of
+from .learning import Council, Reputation
 from .ledger import Ledger
 from .models import Fill, Market, Mode, Side, Signal, new_id, now_ms
 from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, form
 from .security import Vault, mask
+from .state import MarketState, measure
 from .storage import Store
 
 log = logging.getLogger(__name__)
@@ -134,7 +135,8 @@ class Engine:
         self._task: asyncio.Task | None = None
         self._last_equity = 0.0
         self.running = False  # the owner's go signal; until then nothing analyses or trades
-        self.regime: dict[str, str] = {}  # key -> "trend" | "chop", refreshed every bar
+        self.regime: dict[str, str] = {}  # key -> "trend" | "revert" | "noise" | "shock", refreshed every bar
+        self.market_state: dict[str, MarketState | None] = {}
         self.last_said: dict[str, dict[str, Any]] = {}  # bot id -> latest thing it said or did
         self.correlation: dict[str, dict[tuple[str, str], float]] = {}  # account id -> pairwise return correlation
         self.exchange_stops = True  # keep a backup stop resting on the exchange for every open position
@@ -529,7 +531,9 @@ class Engine:
             self.last_bar[key] = closed[-1].ts
             extra = await acc.connector.extras(symbol) if self._wants_extras(acc) else {}
             self.series[key] = fresh[key] = Series(*ta.arrays(closed), extra=extra)
-            self.regime[key] = regime_of(ta.efficiency_ratio(fresh[key].close, 30))
+            s = fresh[key]
+            self.market_state[key] = measure(s.high, s.low, s.close, s.volume)
+            self.regime[key] = self.market_state[key].regime if self.market_state[key] else "noise"
             self.bus.publish("bar", {"key": key, "close": closed[-1].close, "ts": closed[-1].ts}, keep=False)
         if not fresh:
             return
@@ -866,7 +870,8 @@ class Engine:
             markets[key] = {"price": price, "direction": c.direction, "risk_off": c.risk_off,
                             "voices": len(c.voices), "regime": self.regime.get(key),
                             "learned": c.learned, "learned_share": c.learned_share,
-                            "learned_from": blender.seen if blender else 0}
+                            "learned_from": blender.seen if blender else 0,
+                            "state": state.to_dict() if (state := self.market_state.get(key)) else None}
         return {
             "halted": self.risk.halted,
             "running": self.running,

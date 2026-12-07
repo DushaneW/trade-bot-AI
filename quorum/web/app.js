@@ -883,7 +883,8 @@ const views = {
         const bar = (row, label) => `<div class="item trust"><span></span><div><b>${esc(label)}</b>
             <div class="meter"><span style="width:${Math.round(row.accuracy * 100)}%;background:${row.accuracy >= 0.5 ? "var(--up)" : "var(--down)"}"></span></div></div>
             <span class="${row.accuracy >= 0.5 ? "up" : "down"}">${Math.round(row.accuracy * 100)}% · ${row.calls}</span></div>`;
-        const regimeName = { trend: "When the market trends", chop: "When the market chops sideways" };
+        const regimeName = { trend: "When the market trends", revert: "When it snaps back to its mean",
+          noise: "When it drifts with no pattern", shock: "In a shock", chop: "When the market chops sideways" };
         return `<div class="card open"><div class="card-head">Last ${r.history.length} scored calls<span class="meta">${r.hits} right of ${r.calls}</span></div>
           <div class="card-body"><div><div class="item" style="grid-template-columns:1fr"><div class="calls">${r.history.map((h) => `<i class="${h ? "r" : ""}" title="${h ? "Right" : "Wrong"}"></i>`).join("") || '<span class="muted">Scored 8 bars after each call.</span>'}</div></div></div></div></div>
           <div class="card open"><div class="card-head">Where to trust ${esc(b.name)}<span class="meta">right · calls</span></div>
@@ -992,6 +993,7 @@ const views = {
         const m = ms[k], d = Math.max(-1, Math.min(1, m.direction));
         return `<div class="list-row market-row"><div><b>${esc(sym(k))}</b> <span class="num">${fmt.price(m.price)}</span>
             <small>${esc(account(k.split(":")[0])?.name ?? "")} · ${m.voices} analysts · vote ${fmt.dir(d)}${m.risk_off > 0.3 ? ` · risk warnings ${Math.round(m.risk_off * 100)}%` : ""}</small>
+            <small>${stateNote(m.state)}</small>
             <small>${learnedNote(m)}</small></div>
           ${spark(closes[i])}
           <div class="lean" title="Council vote ${fmt.dir(d)}"><span style="left:${d >= 0 ? 50 : 50 + d * 50}%;width:${Math.abs(d) * 50}%;background:${d >= 0 ? "var(--up)" : "var(--down)"}"></span></div></div>`;
@@ -1410,6 +1412,16 @@ const views = {
     return {};
   },
 };
+
+const REGIME_LABEL = { trend: "Trending", revert: "Mean-reverting", noise: "No edge (random walk)", shock: "Shock: no new entries" };
+
+function stateNote(st) {
+  if (!st) return "State: needs 300 closed candles";
+  const sign = (v) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(1)}`;
+  return `${REGIME_LABEL[st.regime] ?? st.regime} · volatility ${(st.sigma * 100).toFixed(2)}%/bar (${Math.exp(st.vol).toFixed(1)}× normal) · `
+    + `Hurst ${st.hurst.toFixed(2)} · drift t ${sign(st.drift)} · jumps ${Math.exp(st.tails).toFixed(1)}× Gaussian`
+    + (st.shift > 0.3 ? " · distribution has shifted" : "");
+}
 
 function learnedNote(m) {
   if (!m.learned_from) return "Learned model: waiting for its first outcomes";

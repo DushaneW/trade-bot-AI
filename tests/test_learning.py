@@ -2,7 +2,7 @@
 import pytest
 
 from quorum.bots import Reading
-from quorum.learning import MAX_WEIGHT, MIN_WEIGHT, Council, Reputation, regime_of, weight_of
+from quorum.learning import MAX_WEIGHT, MIN_WEIGHT, Council, Reputation, weight_of
 
 KEY, BAR = "acc:BTC/USDT", 60_000
 
@@ -38,11 +38,6 @@ def test_shrinkage_pulls_a_short_record_toward_the_overall_score():
     assert lucky.shrunk(0.5) < 0.7  # three right calls are not proof
     seasoned = record_of([i % 10 != 0 for i in range(100)])  # right nine times in ten
     assert seasoned.shrunk(0.5) > 0.8
-
-
-def test_regime_threshold():
-    assert regime_of(0.5) == "trend"
-    assert regime_of(0.2) == "chop"
 
 
 def test_calls_are_scored_after_the_horizon_per_market_and_regime():
@@ -103,11 +98,11 @@ def test_risk_warnings_feed_risk_off_not_direction():
 def test_profile_lists_markets_and_regimes_separately():
     council = Council()
     council.rep("a", f"m:{KEY}").record(True)
-    council.rep("a", "r:chop").record(False)
+    council.rep("a", "r:shock").record(False)
     council.rep("a", "r:trend").record(True)
     prof = council.profile("a")
     assert [m["name"] for m in prof["markets"]] == [KEY]
-    assert [r["name"] for r in prof["regimes"]] == ["trend", "chop"]
+    assert [r["name"] for r in prof["regimes"]] == ["trend", "shock"]
 
 
 def test_recent_calls_outweigh_old_ones():

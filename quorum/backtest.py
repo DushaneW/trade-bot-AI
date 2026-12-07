@@ -34,10 +34,11 @@ import numpy as np
 
 from . import indicators as ta
 from .bots import ANALYSTS, TRADERS, Consensus, PositionView, Series
-from .learning import Council, regime_of
+from .learning import Council
 from .ledger import Ledger
 from .models import Candle, Fill, Market, Mode, Side, new_id
 from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, form
+from .state import measure
 
 log = logging.getLogger(__name__)
 
@@ -118,7 +119,8 @@ def record(spec: BacktestSpec, history: dict[str, list[Candle]], progress: Progr
         t = ts[i]
         series = {k: tape.series(k, i) for k in tape.keys}
         closes = {k: s.price for k, s in series.items()}
-        regime = {k: regime_of(ta.efficiency_ratio(s.close, 30)) for k, s in series.items()}
+        states = {k: measure(s.high, s.low, s.close, s.volume) for k, s in series.items()}
+        regime = {k: st.regime if st else "noise" for k, st in states.items()}
         if (i - WARMUP) % CORR_EVERY == 0:
             corr = ta.correlations({k: s.close for k, s in series.items()})
         tape.council.score(closes, t)
