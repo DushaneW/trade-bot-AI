@@ -110,7 +110,14 @@ class Lead:
 
         self.onboarding = Onboarding(self, self.engine, self.store)
         self.onboarding.begin()
+        self.bus.subscribe("halt", self._on_halt)
         self._task = asyncio.create_task(self._run(), name="quorum-lead")
+
+    def _on_halt(self, msg: dict) -> None:
+        reason = msg["data"].get("reason")
+        if msg["data"].get("on") and reason and reason != "Owner":
+            self.notice(f"{reason}. I switched the kill switch on: no new orders, open positions keep their stops. "
+                        "Check the Activity page and the exchange, then press Resume trading at the top.")
 
     async def stop(self) -> None:
         if self._task:

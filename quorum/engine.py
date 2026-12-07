@@ -10,9 +10,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any
+
+import numpy as np
 
 from . import indicators as ta
 from .bots import ANALYSTS, STRATEGIES, TRADERS, Analyst, PositionView, Series, Trader
@@ -22,7 +25,7 @@ from .connectors.base import StopState
 from .learning import Council, Reputation
 from .ledger import Ledger
 from .models import Fill, Market, Mode, Side, Signal, new_id, now_ms
-from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, form
+from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, form, tail_room, vol_scale
 from .security import Vault, mask
 from .state import MarketState, measure
 from .storage import Store
@@ -30,6 +33,9 @@ from .storage import Store
 log = logging.getLogger(__name__)
 
 EQUITY_EVERY_S = 10
+MAX_ORDERS_PER_MINUTE = 30  # more than this is a loop, not trading: trip the kill switch
+MAX_FAILURES = 5            # failed orders within five minutes that trip it too
+TAIL_BARS = 500             # history the tail-loss check simulates from
 STALE_AFTER_S = 180   # no market data for this long counts as an outage
 STOP_CHECK_S = 20     # how often resting exchange stops are looked up
 STOP_MARGIN = 0.005   # the exchange stop sits this much past the trader's own stop: a backup, not a rival
@@ -94,6 +100,8 @@ class BotRuntime:
     paused_kind: str | None = None
     day: str = ""
     day_start: float = 0.0
+    week: str = ""
+    week_start: float = 0.0
     last_action: str = ""
 
     @property
@@ -141,6 +149,8 @@ class Engine:
         self.correlation: dict[str, dict[tuple[str, str], float]] = {}  # account id -> pairwise return correlation
         self.exchange_stops = True  # keep a backup stop resting on the exchange for every open position
         self._stop_errors: dict[tuple[str, str], tuple[str, float]] = {}
+        self._orders: deque[float] = deque()
+        self._failures: deque[float] = deque()
         self.skipped: list[str] = []  # saved bots whose strategy plugin is missing
         bus.subscribe("*", self._remember)
 
@@ -461,12 +471,42 @@ class Engine:
 
     # ------------------------------------------------------------------ kill switch
 
-    async def halt(self, on: bool, flatten: bool = False) -> None:
+    async def halt(self, on: bool, flatten: bool = False, reason: str = "Owner") -> None:
         self.risk.halted = on
         if on and flatten:
             for bot in self.bots.values():
                 await self.close_positions(bot.id, "Kill switch")
-        self.bus.publish("halt", {"on": on, "flatten": flatten})
+        self.bus.publish("halt", {"on": on, "flatten": flatten, "reason": reason if on else None})
+
+    def _tail_room(self, bot: BotRuntime, key: str, side: Side, money: float, equity: float) -> float | None:
+        """Exposure the tail-loss budget (the daily loss allowance) still allows in `key`."""
+        assert bot.ledger is not None
+        returns = {k: np.diff(np.log(s.close[-TAIL_BARS:])) for k in bot.keys
+                   if (s := self.series.get(k)) is not None and len(s) > 30}
+        if key not in returns:
+            return None
+        values = {k: p.qty * self.prices.get(k, p.avg_price) for k, p in bot.ledger.positions.items() if p.is_open}
+        signed = money if side == Side.BUY else -money
+        return tail_room(values, returns, key, signed, equity * bot.limits.daily_loss_pct)
+
+    async def _circuit_breaker(self, failed: bool) -> bool:
+        """Count orders and failures; trip the kill switch on a burst. True when trading must stop."""
+        now = time.monotonic()
+        (self._failures if failed else self._orders).append(now)
+        while self._orders and now - self._orders[0] > 60:
+            self._orders.popleft()
+        while self._failures and now - self._failures[0] > 300:
+            self._failures.popleft()
+        if len(self._orders) > MAX_ORDERS_PER_MINUTE:
+            why = f"Circuit breaker: {len(self._orders)} orders in a minute"
+        elif len(self._failures) >= MAX_FAILURES:
+            why = f"Circuit breaker: {len(self._failures)} failed orders in five minutes"
+        else:
+            return False
+        if not self.risk.halted:
+            log.error(why)
+            await self.halt(True, reason=why)
+        return True
 
     # ------------------------------------------------------------------ main loop
 
@@ -607,9 +647,14 @@ class Engine:
             bot.day, bot.day_start = today, equity
             if bot.paused_kind == "daily":
                 bot.paused_reason = bot.paused_kind = None  # new day, new allowance
+        week = datetime.now(timezone.utc).strftime("%G-W%V")
+        if bot.week != week:
+            bot.week, bot.week_start = week, equity
+            if bot.paused_kind == "weekly":
+                bot.paused_reason = bot.paused_kind = None
         if bot.paused_reason:
             return
-        breach = self.risk.check_bot(bot.ledger, bot.limits, equity, bot.day_start)
+        breach = self.risk.check_bot(bot.ledger, bot.limits, equity, bot.day_start, bot.week_start)
         if breach:
             bot.paused_kind, bot.paused_reason = breach
             await self.close_positions(bot.id, bot.paused_reason)
@@ -636,8 +681,9 @@ class Engine:
                 if pos.is_open:
                     await self._execute(bot, key, intent.side, abs(pos.qty), intent.reason)
                 continue
+            state = self.market_state.get(key)
             size = min(max(intent.size, 0) * bot.size_mult * conviction(council.direction)
-                       * form(bot.ledger.recent, bot.ledger.budget), 1)
+                       * form(bot.ledger.recent, bot.ledger.budget) * vol_scale(state.vol if state else None), 1)
             qty = equity * size / self.prices[key]
             await self._execute(bot, key, intent.side, qty, intent.reason, council=council)
 
@@ -655,7 +701,9 @@ class Engine:
         else:
             limits = replace(bot.limits, min_order_value=self.min_order_value(acc.id, symbol))
             verdict = self.risk.review(bot.ledger, limits, acc.market, key, side, qty, price, equity,
-                                       correlated=self._correlated_exposure(bot, key))
+                                       correlated=self._correlated_exposure(bot, key),
+                                       regime=self.regime.get(key),
+                                       tail_room=self._tail_room(bot, key, side, qty * price, equity))
             if not verdict.approved:
                 self.bus.publish("rejected", {"bot": bot.id, "bot_name": bot.config["name"], "key": key,
                                               "side": side.value, "reason": verdict.reason, "intent": reason})
@@ -676,6 +724,8 @@ class Engine:
                     return
                 verdict_qty = min(verdict_qty, abs(pos.qty))
 
+        if await self._circuit_breaker(failed=False) and not force:
+            return
         try:
             res = await acc.connector.market_order(symbol, side, acc.connector.normalize_qty(symbol, verdict_qty))
             fill_price, fee = res.price, res.fee
@@ -686,6 +736,7 @@ class Engine:
             self.bus.publish("error", {"bot": bot.id, "bot_name": bot.config["name"], "key": key,
                                        "message": f"Order failed: {exc}"})
             await self._sync_stop(bot, key)  # put the protection back if the exit did not go through
+            await self._circuit_breaker(failed=True)
             return
 
         fill = Fill(new_id("ord"), bot.id, key, side, fill_qty, fill_price, fee, bot.mode,

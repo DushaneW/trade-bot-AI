@@ -29,7 +29,7 @@ def test_readme_risk_table_matches_the_profiles(name):
     cells = [c.strip() for c in row.strip("|").split("|")][1:]
     lim = p["limits"]
     assert cells == [pct(lim.stop_loss_pct), pct(lim.max_position_pct), pct(lim.daily_loss_pct),
-                     pct(lim.max_drawdown_pct)]
+                     pct(lim.max_drawdown_pct), pct(lim.weekly_loss_pct)]
 
 
 def test_readme_states_the_correlation_caps_of_every_profile():

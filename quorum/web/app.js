@@ -561,6 +561,13 @@ $("#tabs").addEventListener("click", async (e) => {
   const tab = e.target.closest("[data-tab]");
   if (tab) { location.hash = tab.dataset.tab === CHAIR ? "#/" : `#/agent/${tab.dataset.tab}`; return; }
   if (e.target.closest("#menuBtn")) { $("#side").classList.add("open"); $("#scrim").classList.add("on"); return; }
+  const resume = e.target.closest("#unhalt");
+  if (resume) {
+    resume.disabled = true;
+    try { await api("/api/halt", { method: "POST", body: { on: false } }); toast("Kill switch off. Trading may resume."); await refresh(); }
+    catch (err) { toast(err.message, true); resume.disabled = false; }
+    return;
+  }
   const ctl = e.target.closest("#council");
   if (ctl) {
     ctl.disabled = true;
@@ -574,6 +581,10 @@ $("#tabs").addEventListener("click", async (e) => {
 
 function councilControl(o, live) {
   if (o.setup.step !== "done") return `<span class="mode-pill idle"><i></i>Setup in progress</span>`;
+  if (o.halted) {
+    return `<span class="mode-pill halted"><i></i>Kill switch on · no new orders</span>
+      <button class="ctl start" id="unhalt"><i></i><span>Resume trading</span></button>`;
+  }
   if (!o.running) {
     return `<span class="mode-pill idle"><i></i>Council stopped</span>
       <button class="ctl start" id="council" data-to="start"><i></i><span>Start</span></button>`;
@@ -943,20 +954,21 @@ const views = {
             <label class="field"><span>Max drawdown %</span><input class="input num" name="max_drawdown_pct" type="number" step="1" min="1" value="${(L.max_drawdown_pct * 100).toFixed(0)}"></label>
             <label class="field"><span>Daily loss limit %</span><input class="input num" name="daily_loss_pct" type="number" step="1" min="1" value="${(L.daily_loss_pct * 100).toFixed(0)}"></label>
             <label class="field"><span>Max per market %</span><input class="input num" name="max_position_pct" type="number" step="5" min="5" max="100" value="${(L.max_position_pct * 100).toFixed(0)}"></label>
+            <label class="field"><span>Weekly loss limit %</span><input class="input num" name="weekly_loss_pct" type="number" step="1" min="1" value="${(L.weekly_loss_pct * 100).toFixed(0)}"></label>
           </div>
         </form>
         <div class="actions"><button class="btn ghost" data-close="">Cancel</button><button class="btn primary" data-close="save">Save</button></div>`,
         (d) => {
           $("select[name=profile]", d).addEventListener("change", (e) => {
             const p = profiles[e.target.value].limits;
-            for (const k of ["stop_loss_pct", "max_drawdown_pct", "daily_loss_pct", "max_position_pct"]) {
+            for (const k of LIMIT_FIELDS) {
               $(`input[name=${k}]`, d).value = (p[k] * 100).toFixed(k === "stop_loss_pct" ? 1 : 0);
             }
           });
         });
       if (ok !== "save") return;
       const f = new FormData($("#lim"));
-      const limits = Object.fromEntries(["stop_loss_pct", "max_drawdown_pct", "daily_loss_pct", "max_position_pct"].map((k) => [k, Number(f.get(k)) / 100]));
+      const limits = Object.fromEntries(LIMIT_FIELDS.map((k) => [k, Number(f.get(k)) / 100]));
       if (await patch({ profile: f.get("profile"), limits, budget: Number(f.get("budget")) })) toast("Saved");
     };
 
@@ -1428,6 +1440,8 @@ function learnedNote(m) {
   if (!m.learned_share) return `Learned model: still learning, ${m.learned_from} outcomes so far, no say in the vote yet`;
   return `Learned model ${fmt.dir(m.learned ?? 0)} · earned ${Math.round(m.learned_share * 100)}% of the vote from ${m.learned_from} outcomes`;
 }
+
+const LIMIT_FIELDS = ["stop_loss_pct", "max_drawdown_pct", "daily_loss_pct", "max_position_pct", "weekly_loss_pct"];
 
 function statusTag(a) {
   if (!a.status) return `<span class="tag">checking</span>`;

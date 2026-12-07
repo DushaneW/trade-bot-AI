@@ -37,7 +37,7 @@ from .bots import ANALYSTS, TRADERS, Consensus, PositionView, Series
 from .learning import Council
 from .ledger import Ledger
 from .models import Candle, Fill, Market, Mode, Side, new_id
-from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, form
+from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, form, tail_room, vol_scale
 from .state import measure
 
 log = logging.getLogger(__name__)
@@ -49,6 +49,7 @@ WARMUP = 80
 MIN_SHARPE_DAYS = 30
 MAX_BARS = 5000
 CORR_EVERY = 10   # bars between correlation refreshes
+TAIL_BARS = 500  # history the tail-loss check simulates from, same as live
 MIN_FOLD_BARS = 150
 FOLDS = 4
 
@@ -79,6 +80,7 @@ class Tape:
     council: Council
     analysts: dict
     bar_ms: int
+    vols: list[dict[str, float]] = field(default_factory=list)  # ln(sigma / median sigma) per bar, for sizing
 
     def __len__(self) -> int:
         return len(self.ts)
@@ -113,7 +115,7 @@ def record(spec: BacktestSpec, history: dict[str, list[Candle]], progress: Progr
                 if k in ANALYSTS and spec.market.value in ANALYSTS[k].markets and not ANALYSTS[k].needs_extras}
     arrays = {k: _ohlcv(cs) for k, cs in data.items()}
     tape = Tape(ts, list(data), arrays, [{} for _ in range(n)], [{} for _ in range(n)], [{} for _ in range(n)],
-                Council(), analysts, ts[1] - ts[0])
+                Council(), analysts, ts[1] - ts[0], [{} for _ in range(n)])
     corr: dict[tuple[str, str], float] = {}
     for i in range(WARMUP, n):
         t = ts[i]
@@ -135,6 +137,7 @@ def record(spec: BacktestSpec, history: dict[str, list[Candle]], progress: Progr
             tape.council.observe(key, s.price, t, tape.bar_ms, float(ta.atr(w.high, w.low, w.close)[-1] / s.price))
         tape.votes[i] = {k: tape.council.consensus(k, t, tape.bar_ms, regime[k]) for k in tape.keys}
         tape.regimes[i] = regime
+        tape.vols[i] = {k: st.vol for k, st in states.items() if st}
         tape.corr[i] = corr
         if progress and (i - WARMUP) % 50 == 0:
             progress((i - WARMUP) / (n - WARMUP))
@@ -162,6 +165,7 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
     paused: str | None = None
     exposure_bars = 0
     day, day_start = None, spec.budget
+    week, week_start = None, spec.budget
     hold_qty = {k: (spec.budget / len(keys)) / arrays[k][3][start] for k in keys}
 
     def fill(key: str, side: Side, qty: float, price: float, reason: str, t: int) -> None:
@@ -171,6 +175,12 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
         f.pnl = ledger.apply(f)
         trades.append({"ts": t, "symbol": key, "side": side.value, "qty": qty, "price": px,
                        "fee": f.fee, "pnl": f.pnl, "reason": reason})
+
+    def room_for(key: str, side: Side, money: float, prices: dict[str, float], equity: float, i: int) -> float:
+        lo = max(0, i - TAIL_BARS)
+        returns = {k: np.diff(np.log(arrays[k][3][lo:i])) for k in keys}
+        values = {k: p.qty * prices[k] for k, p in ledger.positions.items() if p.is_open}
+        return tail_room(values, returns, key, money if side == Side.BUY else -money, equity * limits.daily_loss_pct)
 
     def correlated(key: str, corr: dict, prices: dict[str, float]) -> float:
         return sum(abs(p.qty) * prices[o] * corr.get((key, o), 0.0) for o, p in ledger.positions.items()
@@ -189,7 +199,9 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
                 continue
             equity = ledger.equity(opens)
             verdict = risk.review(ledger, limits, spec.market, key, side, qty, opens[key], equity,
-                                  correlated=correlated(key, tape.corr[i - 1], opens))
+                                  correlated=correlated(key, tape.corr[i - 1], opens),
+                                  regime=tape.regimes[i - 1].get(key),
+                                  tail_room=room_for(key, side, qty * opens[key], opens, equity, i))
             if verdict.approved:
                 fill(key, side, verdict.qty, opens[key], reason, t)
         pending = []
@@ -219,8 +231,13 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
             day, day_start = today, equity
             if paused and paused.startswith("Daily"):
                 paused = None
+        this_week = (today + 3) // 7  # epoch day 0 was a Thursday; weeks start on Monday
+        if this_week != week:
+            week, week_start = this_week, equity
+            if paused and paused.startswith("Weekly"):
+                paused = None
         if not paused:
-            breach = risk.check_bot(ledger, limits, equity, day_start)
+            breach = risk.check_bot(ledger, limits, equity, day_start, week_start)
             if breach:
                 paused = breach[1]
                 for key in keys:
@@ -243,7 +260,7 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
                     pending.append((key, intent.side, abs(pos.qty), f"exit:{intent.reason}"))
             else:
                 size = min(max(intent.size, 0) * size_mult * conviction(vote.direction)
-                           * form(ledger.recent, ledger.budget), 1)
+                           * form(ledger.recent, ledger.budget) * vol_scale(tape.vols[i].get(key)), 1)
                 pending.append((key, intent.side, equity * size / closes[key], intent.reason))
 
     # Mark open positions at the final close; report them rather than pretending they closed.

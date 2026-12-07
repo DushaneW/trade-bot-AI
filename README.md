@@ -274,11 +274,11 @@ Each trader has a **budget** it can never exceed, a **stop loss** per position (
 is stopped), a **daily loss limit**, a **drawdown limit** after which it waits for you, and a **cap per market**.
 The risk profile sets them for you:
 
-| | Stop loss | Max per market | Daily loss limit | Drawdown limit |
-| --- | --- | --- | --- | --- |
-| **Careful** | 3% | 35% | 6% | 20% |
-| **Balanced** | 4% | 50% | 10% | 30% |
-| **Bold** | 6% | 80% | 15% | 40% |
+| | Stop loss | Max per market | Daily loss limit | Drawdown limit | Weekly loss limit |
+| --- | --- | --- | --- | --- | --- |
+| **Careful** | 3% | 35% | 6% | 20% | 12% |
+| **Balanced** | 4% | 50% | 10% | 30% | 18% |
+| **Bold** | 6% | 80% | 15% | 40% | 25% |
 
 You can fine-tune any of them on the trader's page.
 
@@ -292,6 +292,22 @@ because Binance spot has no plain stop-market order. You can turn it off in Sett
 Quorum measures how closely your markets move together, and when a trader already holds markets that move like the
 one it wants to buy, the new position is trimmed. The cap is 50%, 80% or 140% of the trader's money in
 look-alike markets, depending on the risk profile.
+
+**Limits a model can't argue with.** These run after every analyst, model and trader has had its say, and none
+of them can override them:
+
+- **No new entries in a shock.** Quorum measures each market's state on every candle (volatility against its
+  own normal, memory, drift, jumps, liquidity). When volatility runs at 2.5 times normal, jumps pile up, or the
+  return distribution shifts sharply, the market is in shock and only exits are allowed.
+- **Size follows volatility.** Positions shrink as the market gets more violent (half size at twice the normal
+  volatility, never below a quarter) and grow a little in quiet markets, at most 1.25 times.
+- **A bad hour can't break the day.** Before an entry, Quorum estimates the loss in a bad hour two ways: expected
+  shortfall at 97.5% from the market's own recent history, and a stress case where every market moves three
+  standard deviations against the trader at once. The larger must stay inside the daily loss limit, or the
+  entry is cut down.
+- **No leverage.** All of a trader's positions together stay within its equity.
+- **Circuit breakers.** More than 30 orders in a minute, or 5 failed orders in five minutes, means something is
+  looping or the exchange is down. The kill switch goes on by itself and the Chair tells you why.
 
 And a few rules that can't be switched off:
 

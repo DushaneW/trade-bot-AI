@@ -171,6 +171,8 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .tabs .add { align-self: center; }
 .tabs .right { margin-left: auto; display: flex; align-items: center; gap: 10px; padding-bottom: 6px; }
 .mode-pill { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); padding: 4px 10px; border-radius: 8px; }
+.mode-pill.halted { color: #f5b3ab; }
+.mode-pill.halted i { background: var(--down); }
 .mode-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
 .mode-pill.live i { background: var(--down); }
 .mode-pill.idle i { background: var(--faint); }

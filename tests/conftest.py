@@ -46,4 +46,6 @@ async def team(engine):
     engine.create_team(acc.id, SYMBOLS, 400, ["trend_rider", "breakout"], "balanced")
     engine.start_council()
     await engine._tick_account(acc)
+    # The simulator wanders into turbulence at random; order tests should not depend on the hour they run.
+    engine.regime = {key: "noise" for key in engine.regime}
     return engine, acc

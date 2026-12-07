@@ -8,6 +8,8 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass
 
+import numpy as np
+
 from .ledger import Ledger
 from .models import Market, Side
 
@@ -23,6 +25,8 @@ class RiskLimits:
     daily_loss_pct: float = 0.1     # bot pauses for the day after losing this much
     min_order_value: float = 5.0    # exchanges reject dust orders
     max_correlated_pct: float = 0.8  # this market plus look-alike markets, as a share of equity
+    weekly_loss_pct: float = 0.18    # bot pauses until next week after losing this much since Monday
+    max_gross_pct: float = 1.0       # all positions together, as a share of equity (no leverage)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -37,14 +41,14 @@ PROFILES: dict[str, dict] = {
     "careful": {"label": "Careful", "size": 0.7,
                 "hint": "Small positions, 3% stop loss, pauses after a 20% drawdown.",
                 "limits": RiskLimits(max_position_pct=0.35, stop_loss_pct=0.03, max_drawdown_pct=0.2,
-                                     daily_loss_pct=0.06, max_correlated_pct=0.5)},
+                                     daily_loss_pct=0.06, max_correlated_pct=0.5, weekly_loss_pct=0.12)},
     "balanced": {"label": "Balanced", "size": 1.0,
                  "hint": "The defaults: 4% stop loss, half the budget per market at most.",
                  "limits": RiskLimits()},
     "bold": {"label": "Bold", "size": 1.3,
              "hint": "Bigger positions, 6% stop loss, pauses after a 40% drawdown.",
              "limits": RiskLimits(max_position_pct=0.8, stop_loss_pct=0.06, max_drawdown_pct=0.4,
-                                  daily_loss_pct=0.15, max_correlated_pct=1.4)},
+                                  daily_loss_pct=0.15, max_correlated_pct=1.4, weekly_loss_pct=0.25)},
 }
 
 
@@ -80,14 +84,16 @@ class RiskManager:
         self.halted = False  # global kill switch
 
     def check_bot(self, ledger: Ledger, limits: RiskLimits, equity: float,
-                  day_start: float) -> tuple[str, str] | None:
+                  day_start: float, week_start: float = 0.0) -> tuple[str, str] | None:
         """Return (kind, reason) when the bot must pause, else None.
 
-        kind is "drawdown" (stays paused until the user resumes it) or
-        "daily" (resumes by itself on the next UTC day).
+        kind is "drawdown" (stays paused until the user resumes it), "weekly" (resumes on the next UTC week)
+        or "daily" (resumes on the next UTC day).
         """
         if equity <= ledger.budget * (1 - limits.max_drawdown_pct):
             return "drawdown", f"Drawdown limit hit: equity {equity:.2f} of {ledger.budget:.2f} budget"
+        if week_start > 0 and equity <= week_start * (1 - limits.weekly_loss_pct):
+            return "weekly", f"Weekly loss limit hit: {equity - week_start:.2f} this week"
         if day_start > 0 and equity <= day_start * (1 - limits.daily_loss_pct):
             return "daily", f"Daily loss limit hit: {equity - day_start:.2f} today"
         return None
@@ -109,8 +115,9 @@ class RiskManager:
 
     def review(self, ledger: Ledger, limits: RiskLimits, market: Market,
                key: str, side: Side, qty: float, price: float, equity: float,
-               correlated: float = 0.0) -> Verdict:
-        """`correlated`: money already in other markets that move with this one, weighted by correlation."""
+               correlated: float = 0.0, regime: str | None = None, tail_room: float | None = None) -> Verdict:
+        """`correlated`: money already in other markets that move with this one, weighted by correlation.
+        `tail_room`: how much more exposure the tail-loss budget allows (see `tail_room`), None when unknown."""
         if self.halted:
             return Verdict(0, "Kill switch is on")
         if qty <= 0 or price <= 0:
@@ -124,6 +131,8 @@ class RiskManager:
 
         if side == Side.SELL and market != Market.FOREX:
             return Verdict(0, "Short selling is only enabled for forex")
+        if regime == "shock":
+            return Verdict(0, "Market in shock: no new entries until it settles")
 
         reason = None
         room = equity * limits.max_position_pct - ledger.exposure(key, price)
@@ -137,6 +146,16 @@ class RiskManager:
                 qty = max(shared, 0) / price
                 room = min(room, max(shared, 0))
                 reason = "Reduced: the trader already holds markets that move with this one"
+        gross = sum(abs(p.qty) * p.avg_price for k, p in ledger.positions.items() if k != key and p.is_open)
+        gross_room = equity * limits.max_gross_pct - gross - ledger.exposure(key, price)
+        if qty * price > gross_room:
+            qty = max(gross_room, 0) / price
+            room = min(room, max(gross_room, 0))
+            reason = "Reduced to the total exposure limit"
+        if tail_room is not None and qty * price > tail_room:
+            qty = max(tail_room, 0) / price
+            room = min(room, max(tail_room, 0))
+            reason = "Reduced: the expected loss in a bad hour would exceed the daily allowance"
         if side == Side.BUY and qty * price * 1.002 > ledger.cash:
             qty = max(ledger.cash / 1.002, 0) / price
             reason = "Reduced to available budget"
@@ -149,3 +168,50 @@ class RiskManager:
                 return Verdict(minimum / price, "Raised to the exchange minimum")
             return Verdict(0, reason or "Below the exchange minimum and the budget can't cover it")
         return Verdict(qty, reason)
+
+
+TAIL_HORIZON = 60   # bars ahead the tail-loss budget looks (an hour on one-minute candles)
+TAIL_ALPHA = 0.975
+STRESS_SIGMAS = 3.0
+
+
+def vol_scale(vol: float | None) -> float:
+    """Position multiplier for volatility targeting: median sigma over current sigma, kept within 0.25..1.25.
+
+    `vol` is ln(sigma / median sigma) from `state.measure`.
+    """
+    if vol is None or not math.isfinite(vol):
+        return 1.0
+    return max(0.25, min(1.25, math.exp(-vol)))
+
+
+def tail_loss(values: dict[str, float], returns: dict[str, np.ndarray], horizon: int = TAIL_HORIZON) -> float:
+    """Loss in money over `horizon` bars that the book should survive: the larger of
+
+    * expected shortfall at 97.5% from historical simulation of the joint one-bar returns, scaled by sqrt(horizon),
+    * a stress move where every correlation goes to 1 and each market moves 3 sigma against its position.
+
+    `values` are signed position values (negative for shorts); `returns` are log returns per market, aligned at the end.
+    The sqrt scaling assumes independent bars and understates trending crashes; the stress term covers that case.
+    """
+    keys = [k for k, v in values.items() if v and k in returns and len(returns[k]) > 20]
+    if not keys:
+        return 0.0
+    n = min(len(returns[k]) for k in keys)
+    pnl = sum(values[k] * returns[k][-n:] for k in keys)
+    worst = np.sort(pnl)[: max(1, int(round(n * (1 - TAIL_ALPHA))))]
+    es = -float(worst.mean()) * math.sqrt(horizon)
+    stress = sum(abs(values[k]) * STRESS_SIGMAS * float(np.std(returns[k][-n:])) * math.sqrt(horizon) for k in keys)
+    return max(es, stress, 0.0)
+
+
+def tail_room(values: dict[str, float], returns: dict[str, np.ndarray], key: str, extra: float,
+              budget: float) -> float:
+    """How much of a proposed `extra` (signed money) in `key` fits under the tail-loss `budget`."""
+    before = tail_loss(values, returns)
+    after = tail_loss({**values, key: values.get(key, 0.0) + extra}, returns)
+    if after <= budget:
+        return abs(extra)
+    if after <= before:
+        return abs(extra)
+    return max(0.0, (budget - before) / (after - before)) * abs(extra)

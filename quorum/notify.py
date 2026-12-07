@@ -209,7 +209,9 @@ class Notifier:
             return "The council stopped." + (" Every position was closed." if d.get("closed") else
                                              " Open positions keep their stop losses.")
         if topic == "halt" and d.get("on"):
-            return "Kill switch is on. No new orders." + (" Positions were closed." if d.get("flatten") else "")
+            why = f" {d['reason']}." if d.get("reason") and d["reason"] != "Owner" else ""
+            closed = " Positions were closed." if d.get("flatten") else ""
+            return f"Kill switch is on.{why} No new orders.{closed}"
         return None
 
     # ------------------------------------------------------------------ daily summary
