@@ -39,6 +39,8 @@ MARKET_OPTIONS = [
     {"value": "forex", "label": "Forex", "hint": "Currency pairs through OANDA"},
 ]
 
+IBKR_LIVE_PORTS = {4001, 7496}  # IB Gateway and TWS defaults for live accounts
+
 KEY_HELP = {
     "binance": "Binance → Profile → API Management → Create API. Enable Spot trading only. Leave withdrawals off.",
     "bybit": "Bybit → Profile → API → Create New Key → System-generated. Grant Spot trading. Leave withdrawals off.",
@@ -253,6 +255,9 @@ class Onboarding:
             host, port = str(value.get("host") or "127.0.0.1").strip(), str(value.get("port") or "").strip()
             if not port.isdigit() or not str(value.get("client_id", "7")).strip().isdigit():
                 raise ConfigError("Port and client ID are numbers, like 4002 and 7")
+            if sandbox and int(port) in IBKR_LIVE_PORTS:
+                raise ConfigError(f"Port {port} is the live trading port. Paper trading listens on 4002 "
+                                  "(IB Gateway) or 7497 (TWS); untick paper to trade live")
             self.lead.owner_says(f"Connecting {name}{' paper' if sandbox else ''} through {host}:{port}")
             account.update(host=host, port=port, client_id=str(value.get("client_id") or "7").strip())
         else:

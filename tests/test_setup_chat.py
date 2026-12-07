@@ -258,5 +258,7 @@ async def test_setup_connects_interactive_brokers_through_the_gateway(lead):
     assert fields == {"host": "127.0.0.1", "port": "4002", "client_id": "7", "sandbox": True}
     with pytest.raises(ConfigError, match="numbers"):
         await answer(lead, {"host": "127.0.0.1", "port": "gateway", "client_id": "7"})
+    with pytest.raises(ConfigError, match="live trading port"):
+        await answer(lead, {"host": "127.0.0.1", "port": "4001", "client_id": "7", "sandbox": True})
     await answer(lead, {"host": "127.0.0.1", "port": "4002", "client_id": "7", "sandbox": True})
     assert open_prompt(lead)["step"] == "markets"
