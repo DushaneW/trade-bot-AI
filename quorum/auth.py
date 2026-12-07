@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import math
 import os
 import time
 from collections.abc import Callable
@@ -58,6 +59,12 @@ class Gate:
             self._failures.setdefault(client, []).append(self.clock())
             await asyncio.sleep(delay)  # slow down guessing
         return ok
+
+
+def wait_text(seconds: float) -> str:
+    """A lockout's remaining time, rounded up so it never reads as zero."""
+    minutes = math.ceil(seconds / 60)
+    return "1 minute" if minutes <= 1 else f"{minutes} minutes"
 
 
 LOGIN_PAGE = """<!doctype html>

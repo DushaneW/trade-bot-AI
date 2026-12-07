@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
-from .auth import COOKIE, LOGIN_PAGE, MAX_AGE, OPEN_PATHS, Gate
+from .auth import COOKIE, LOGIN_PAGE, MAX_AGE, OPEN_PATHS, Gate, wait_text
 from .backtest import BacktestRunner
 from .bots import catalog
 from .bus import Bus
@@ -121,7 +121,7 @@ def create_app(data_dir: Path | None = None, strategies_dir: Path | None = None)
         client = request.client.host if request.client else ""
         wait = gate.locked_for(client)
         if wait:
-            note = f'<div class="hint bad">Too many wrong passwords. Try again in {wait / 60:.0f} minutes.</div>'
+            note = f'<div class="hint bad">Too many wrong passwords. Try again in {wait_text(wait)}.</div>'
             return HTMLResponse(LOGIN_PAGE.format(error=note), status_code=429)
         attempt = parse_qs((await request.body()).decode())
         if gate.enabled and await gate.check_password((attempt.get("password") or [""])[0], client):

@@ -2,7 +2,7 @@
 import shutil
 from pathlib import Path
 
-from quorum.auth import Gate
+from quorum.auth import Gate, wait_text
 from quorum.bots import ANALYSTS, STRATEGIES
 from quorum.plugins import load_plugins
 
@@ -81,3 +81,9 @@ def test_broken_or_clashing_plugins_are_reported_not_fatal(tmp_path):
 
 def test_missing_folder_is_fine(tmp_path):
     assert load_plugins(tmp_path / "nope") == ([], [])
+
+
+def test_the_lockout_wait_never_reads_as_zero_minutes():
+    assert wait_text(20) == "1 minute"
+    assert wait_text(61) == "2 minutes"
+    assert wait_text(900) == "15 minutes"
