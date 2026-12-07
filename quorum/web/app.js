@@ -1271,6 +1271,7 @@ const views = {
         <div class="figures figs3" style="padding:0;margin:0">${figs.map(([k, v, s]) => `<div class="fig"><small>${k}</small><b>${v}</b><small>${s}</small></div>`).join("")}</div>
         <div class="card open" style="margin-top:12px"><div class="card-head">Equity<span class="meta"><span class="key k1"></span>strategy <span class="key k2"></span>buy and hold</span></div>
           <div class="card-body"><div><div class="item" style="grid-template-columns:1fr">${compareChart(r.equity_curve, r.hold_curve, r.budget)}</div></div></div></div>
+        ${auditCard(r.audit)}
         ${edgeCard(r.edge, "Edge in this test")}
         <div class="two" style="margin-top:12px;align-items:start">
           <div class="card open"><div class="card-head">Analysts during the test<span class="meta">accuracy</span></div><div class="card-body"><div>
@@ -1444,6 +1445,24 @@ function learnedNote(m) {
 }
 
 const LIMIT_FIELDS = ["stop_loss_pct", "max_drawdown_pct", "daily_loss_pct", "max_position_pct", "weekly_loss_pct"];
+
+const VERDICT = {
+  reject: ["Rejected", "bad", "Do not trade this."],
+  rebuild: ["Needs work", "", "Not proven yet. Change it or test it on more history."],
+  testnet: ["Cleared for testnet", "ok", "Survived the attacks below. Next step: a testnet account, never straight to real money."],
+};
+
+function auditCard(a) {
+  if (!a) return "";
+  const [label, tone, advice] = VERDICT[a.verdict];
+  const worst = a.sensitivity.length ? a.sensitivity.reduce((x, y) => (y.return < x.return ? y : x)) : null;
+  return `<div class="hint ${tone}" style="margin-bottom:12px"><b>${label}.</b> ${advice}${a.reasons.length ? ` Why: ${a.reasons.map(esc).join("; ")}.` : ""}</div>
+    <div class="card open" style="margin-bottom:12px"><div class="card-head">Trying to break it<span class="meta">audit</span></div><div class="card-body"><div>
+      <div class="item" style="grid-template-columns:minmax(0,1fr) auto"><div><b>Against random entries</b><div class="sub"><span>Same risk rules, entries by coin flip, 40 runs. Median ${fmt.pct(a.random_median)}, best ${fmt.pct(a.random_best)}</span></div></div><span>p = ${a.p_value.toFixed(2)}</span></div>
+      <div class="item" style="grid-template-columns:minmax(0,1fr) auto"><div><b>Without its best 5% of trades</b><div class="sub"><span>Is the result a few lucky trades?</span></div></div><span class="${fmt.tone(a.without_best_5pct)}">${fmt.pct(a.without_best_5pct)}</span></div>
+      ${worst ? `<div class="item" style="grid-template-columns:minmax(0,1fr) auto"><div><b>Parameters moved 15%</b><div class="sub"><span>Worst case: ${esc(worst.param)} = ${+worst.value.toFixed(3)}</span></div></div><span class="${fmt.tone(worst.return)}">${fmt.pct(worst.return)}</span></div>` : ""}
+    </div></div></div>`;
+}
 
 // Per-trade statistics from stats.describe, in words the owner can check.
 function edgeCard(e, title) {

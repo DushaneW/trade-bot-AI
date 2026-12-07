@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import indicators as ta
-from .bots import ANALYSTS, TRADERS, Consensus, PositionView, Series
+from .bots import ANALYSTS, TRADERS, Consensus, Intent, PositionView, Series, Trader
 from .learning import Council
 from .ledger import Ledger
 from .models import Candle, Fill, Market, Mode, Side, new_id
@@ -44,7 +44,9 @@ from .stats import describe, trade_returns
 log = logging.getLogger(__name__)
 
 FEE = 0.001
-SLIPPAGE = 0.0005
+HALF_SPREAD = 0.0002   # paid on every market order before any impact
+IMPACT = 1.0           # Y in the square-root law: impact = Y * sigma * sqrt(order / volume)
+MAX_IMPACT = 0.02
 WINDOW = 760  # history kept per bar, same as live; each strategy sees its own lookback of it
 WARMUP = 80
 MIN_SHARPE_DAYS = 30
@@ -52,6 +54,9 @@ MAX_BARS = 5000
 CORR_EVERY = 10   # bars between correlation refreshes
 TAIL_BARS = 500  # history the tail-loss check simulates from, same as live
 MIN_FOLD_BARS = 150
+EMBARGO = 8          # bars between a training stretch and its test: the council's scoring horizon
+PERMUTATIONS = 40    # random-entry runs the strategy is compared with
+NUDGE = 0.15         # how far each parameter is moved in the sensitivity check
 FOLDS = 4
 
 Progress = Callable[[float], None]
@@ -82,6 +87,7 @@ class Tape:
     analysts: dict
     bar_ms: int
     vols: list[dict[str, float]] = field(default_factory=list)  # ln(sigma / median sigma) per bar, for sizing
+    sigmas: list[dict[str, float]] = field(default_factory=list)  # per-bar volatility of log returns, for impact
 
     def __len__(self) -> int:
         return len(self.ts)
@@ -90,6 +96,13 @@ class Tape:
         lo = max(0, i + 1 - WINDOW)
         _, high, low, close, volume = (a[lo:i + 1] for a in self.arrays[key])
         return Series(high, low, close, volume)
+
+
+def impact(order: float, volume: float, sigma: float) -> float:
+    """Pessimistic cost of a market order as a fraction of price: half the spread plus the square-root law."""
+    if volume <= 0:
+        return MAX_IMPACT
+    return min(MAX_IMPACT, HALF_SPREAD + IMPACT * sigma * math.sqrt(order / volume))
 
 
 def _ohlcv(candles: list[Candle]) -> tuple[np.ndarray, ...]:
@@ -116,7 +129,7 @@ def record(spec: BacktestSpec, history: dict[str, list[Candle]], progress: Progr
                 if k in ANALYSTS and spec.market.value in ANALYSTS[k].markets and not ANALYSTS[k].needs_extras}
     arrays = {k: _ohlcv(cs) for k, cs in data.items()}
     tape = Tape(ts, list(data), arrays, [{} for _ in range(n)], [{} for _ in range(n)], [{} for _ in range(n)],
-                Council(), analysts, ts[1] - ts[0], [{} for _ in range(n)])
+                Council(), analysts, ts[1] - ts[0], [{} for _ in range(n)], [{} for _ in range(n)])
     corr: dict[tuple[str, str], float] = {}
     for i in range(WARMUP, n):
         t = ts[i]
@@ -139,6 +152,7 @@ def record(spec: BacktestSpec, history: dict[str, list[Candle]], progress: Progr
         tape.votes[i] = {k: tape.council.consensus(k, t, tape.bar_ms, regime[k]) for k in tape.keys}
         tape.regimes[i] = regime
         tape.vols[i] = {k: st.vol for k, st in states.items() if st}
+        tape.sigmas[i] = {k: st.sigma for k, st in states.items() if st}
         tape.corr[i] = corr
         if progress and (i - WARMUP) % 50 == 0:
             progress((i - WARMUP) / (n - WARMUP))
@@ -146,13 +160,13 @@ def record(spec: BacktestSpec, history: dict[str, list[Candle]], progress: Progr
 
 
 def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int | None = None,
-             params: dict[str, float] | None = None) -> dict:
+             params: dict[str, float] | None = None, trader: Trader | None = None) -> dict:
     """Pass two: one trader with a fresh budget, trading bars [start, end) of the recording."""
     if spec.strategy not in TRADERS:
         raise ValueError(f"Unknown trader strategy: {spec.strategy}")
     start = max(WARMUP, start or WARMUP)
     end = min(len(tape), end or len(tape))
-    trader = TRADERS[spec.strategy]({**spec.params, **(params or {})})
+    trader = trader or TRADERS[spec.strategy]({**spec.params, **(params or {})})
     profile = PROFILES.get(spec.profile, PROFILES["balanced"])
     limits = RiskLimits.from_dict({**profile["limits"].to_dict(), **spec.limits})
     size_mult = profile["size"]
@@ -169,9 +183,10 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
     week, week_start = None, spec.budget
     hold_qty = {k: (spec.budget / len(keys)) / arrays[k][3][start] for k in keys}
 
-    def fill(key: str, side: Side, qty: float, price: float, reason: str, t: int) -> None:
-        slip = SLIPPAGE if side == Side.BUY else -SLIPPAGE
-        px = price * (1 + slip)
+    def fill(key: str, side: Side, qty: float, price: float, reason: str, t: int, i: int) -> None:
+        sigma = tape.sigmas[i - 1].get(key) or tape.sigmas[i].get(key) or 0.0
+        slip = impact(qty * price, arrays[key][4][i] * price, sigma)
+        px = price * (1 + (slip if side == Side.BUY else -slip))
         f = Fill(new_id("bt"), "backtest", key, side, qty, px, qty * px * FEE, Mode.BACKTEST, reason, ts=t)
         f.pnl = ledger.apply(f)
         trades.append({"ts": t, "symbol": key, "side": side.value, "qty": qty, "price": px,
@@ -196,7 +211,7 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
             pos = ledger.position(key)
             if reason.startswith("exit:"):
                 if pos.is_open:
-                    fill(key, side, abs(pos.qty), opens[key], reason[5:], t)
+                    fill(key, side, abs(pos.qty), opens[key], reason[5:], t, i)
                 continue
             equity = ledger.equity(opens)
             verdict = risk.review(ledger, limits, spec.market, key, side, qty, opens[key], equity,
@@ -204,7 +219,7 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
                                   regime=tape.regimes[i - 1].get(key),
                                   tail_room=room_for(key, side, qty * opens[key], opens, equity, i))
             if verdict.approved:
-                fill(key, side, verdict.qty, opens[key], reason, t)
+                fill(key, side, verdict.qty, opens[key], reason, t, i)
         pending = []
 
         closes = {k: arrays[k][3][i] for k in keys}
@@ -220,7 +235,7 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
                 side = 1 if pos.qty > 0 else -1
                 stop_px = pos.avg_price * (1 - side * limits.stop_loss_pct)
                 px = min(stop_px, opens[key]) if pos.qty > 0 else max(stop_px, opens[key])  # gaps fill worse
-                fill(key, Side.SELL if pos.qty > 0 else Side.BUY, abs(pos.qty), px, hit, t)
+                fill(key, Side.SELL if pos.qty > 0 else Side.BUY, abs(pos.qty), px, hit, t, i)
 
         equity = ledger.equity(closes)
         equity_curve.append((t, equity))
@@ -290,8 +305,9 @@ def _analyst_report(tape: Tape) -> list[dict]:
 
 def run_backtest(spec: BacktestSpec, history: dict[str, list[Candle]], progress: Progress | None = None) -> dict:
     started = time.perf_counter()
-    tape = record(spec, history, (lambda p: progress(p * 0.95)) if progress else None)
+    tape = record(spec, history, (lambda p: progress(p * 0.9)) if progress else None)
     result = simulate(spec, tape)
+    result["audit"] = audit(spec, tape, result)
     result.update(analysts=_analyst_report(tape), seconds=round(time.perf_counter() - started, 2))
     if progress:
         progress(1.0)
@@ -325,14 +341,15 @@ def run_walk_forward(spec: BacktestSpec, history: dict[str, list[Candle]], progr
     grid = _grid(spec.strategy)
     rows, tests = [], []
     for f in range(1, folds + 1):
-        train = (bounds[f - 1], bounds[f])
+        train = (bounds[f - 1], bounds[f] - EMBARGO)  # a gap so no prediction from training is scored in the test
         test = (bounds[f], bounds[f + 1])
         tried = [(simulate(spec, tape, *train, params=p), p) for p in grid]
         best, picked = max(tried, key=lambda x: _score(x[0]))
         out = simulate(spec, tape, *test, params=picked)
         baseline = simulate(spec, tape, *test)
         tests.append(out)
-        rows.append({"train_start": tape.ts[train[0]], "test_start": tape.ts[test[0]], "test_end": tape.ts[test[1] - 1],
+        rows.append({"train_start": tape.ts[train[0]], "train_end": tape.ts[train[1] - 1],
+                     "test_start": tape.ts[test[0]], "test_end": tape.ts[test[1] - 1],
                      "params": picked, "train_return": best["return"], "test_return": out["return"],
                      "default_return": baseline["return"], "test_buy_hold": out["buy_hold_return"],
                      "test_drawdown": out["max_drawdown"], "trades": out["trades"]})
@@ -377,6 +394,73 @@ def run_walk_forward(spec: BacktestSpec, history: dict[str, list[Candle]], progr
     if progress:
         progress(1.0)
     return result
+
+
+class RandomEntries(Trader):
+    """The null hypothesis as a trader: enters at random as often as the real one, holds about as long."""
+    key, title, persona, summary = "random", "Random entries", "Coin", "Buys at random; the benchmark to beat."
+
+    def __init__(self, chance: float, hold: int, size: float, seed: int) -> None:
+        super().__init__({})
+        self.chance, self.hold, self.size = chance, max(1, hold), size
+        self.rng = np.random.default_rng(seed)
+        self.held = 0
+
+    def decide(self, s: Series, pos: PositionView, council: Consensus) -> Intent | None:
+        if pos.flat:
+            self.held = 0
+            return Intent(Side.BUY, self.size, "random entry") if self.rng.random() < self.chance else None
+        self.held += 1
+        return Intent(Side.SELL, 0, "random exit", exit=True) if self.held >= self.hold else None
+
+
+def audit(spec: BacktestSpec, tape: Tape, result: dict) -> dict:
+    """Try to break the result: random entries, nudged parameters and the best trades removed. Ends in a verdict."""
+    bars = max(result["bars"], 1)
+    closed = [t for t in result["trade_log"] if t["pnl"] != 0]
+    entries = sum(1 for t in result["trade_log"] if t["side"] == "buy")
+    chance = entries / (bars * len(tape.keys))
+    hold = int(result["exposure"] * bars / max(entries, 1))
+    size = float(TRADERS[spec.strategy].defaults.get("size", 0.4))
+    randoms = [simulate(spec, tape, trader=RandomEntries(chance, hold, size, seed))["return"]
+               for seed in range(PERMUTATIONS)]
+    p_value = (1 + sum(r >= result["return"] for r in randoms)) / (1 + len(randoms))
+
+    nudged = []
+    for name, value in TRADERS[spec.strategy].defaults.items():
+        if name == "size":
+            continue
+        for factor in (1 - NUDGE, 1 + NUDGE):
+            v = value * factor
+            v = round(v) if float(value).is_integer() and value > 2 else v
+            nudged.append({"param": name, "value": v, "return": simulate(spec, tape, params={name: v})["return"]})
+
+    pnls = sorted((t["pnl"] for t in closed), reverse=True)
+    cut = math.ceil(len(pnls) * 0.05)
+    without_best = sum(pnls[cut:]) / spec.budget if pnls else 0.0
+
+    reasons = []
+    if result["return"] <= 0:
+        reasons.append("loses money after costs")
+    if p_value > 0.10:
+        reasons.append(f"random entries with the same risk rules did as well in {p_value:.0%} of runs")
+    verdict = "reject" if reasons else "testnet"
+    if verdict == "testnet":
+        worst = min((n["return"] for n in nudged), default=result["return"])
+        if worst <= 0 < result["return"]:
+            reasons.append("a 15% change in one parameter turns it into a loss")
+        if without_best <= 0:
+            reasons.append("without its best 5% of trades it loses money")
+        edge = result.get("edge") or {}
+        if edge.get("trades", 0) < 30:
+            reasons.append(f"only {edge.get('trades', 0)} closed trades, fewer than 30")
+        elif edge.get("dsr", 0) < 0.95:
+            reasons.append(f"only {edge.get('dsr', 0):.0%} sure the edge is real")
+        if reasons:
+            verdict = "rebuild"
+    return {"verdict": verdict, "reasons": reasons, "p_value": p_value,
+            "random_median": float(np.median(randoms)), "random_best": float(max(randoms)),
+            "sensitivity": nudged, "without_best_5pct": without_best}
 
 
 class BacktestRunner:

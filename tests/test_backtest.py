@@ -6,11 +6,11 @@ import pytest
 from quorum.backtest import (
     FEE,
     MIN_FOLD_BARS,
-    SLIPPAGE,
     WARMUP,
     BacktestSpec,
     _align,
     _grid,
+    impact,
     record,
     run_backtest,
     run_walk_forward,
@@ -61,8 +61,11 @@ def test_fills_happen_at_the_next_bars_open_with_fees_and_slippage(tape):
     for t in result["trade_log"]:
         if "Stop loss" in t["reason"]:
             continue  # stops fill at the stop price, or worse on a gap
-        slip = SLIPPAGE if t["side"] == "buy" else -SLIPPAGE
-        assert t["price"] == pytest.approx(opens[t["symbol"]][t["ts"]] * (1 + slip))
+        i = tape.ts.index(t["ts"])
+        k, o = t["symbol"], opens[t["symbol"]][t["ts"]]
+        sigma = tape.sigmas[i - 1].get(k) or tape.sigmas[i].get(k) or 0.0
+        cost = impact(t["qty"] * o, tape.arrays[k][4][i] * o, sigma)
+        assert t["price"] == pytest.approx(o * (1 + (cost if t["side"] == "buy" else -cost)))
         assert t["fee"] == pytest.approx(t["qty"] * t["price"] * FEE)
 
 
@@ -99,3 +102,53 @@ def test_walk_forward_refuses_a_short_history(history):
     short = {k: v[: WARMUP + MIN_FOLD_BARS * 2] for k, v in history.items()}
     with pytest.raises(ValueError, match="Walk-forward needs"):
         run_walk_forward(spec(), short)
+
+
+def test_impact_follows_the_square_root_law():
+    from quorum.backtest import HALF_SPREAD, MAX_IMPACT
+
+    base = impact(1_000, 1_000_000, 0.002) - HALF_SPREAD
+    assert impact(4_000, 1_000_000, 0.002) - HALF_SPREAD == pytest.approx(2 * base)  # 4x the order, 2x the impact
+    assert impact(1_000, 1_000_000, 0.004) - HALF_SPREAD == pytest.approx(2 * base)  # twice as volatile, twice
+    assert impact(1_000, 0, 0.002) == MAX_IMPACT  # no volume at all: assume the worst
+
+
+def test_random_entries_enter_about_as_often_as_asked_and_hold_for_the_set_time():
+    from quorum.backtest import RandomEntries
+    from quorum.bots import Consensus, PositionView
+    from tests.conftest import series, trend
+
+    coin = RandomEntries(chance=0.2, hold=3, size=0.4, seed=1)
+    s = series(trend(100))
+    entries = sum(coin.decide(s, PositionView(0, 0), Consensus()) is not None for _ in range(2000))
+    assert 300 < entries < 500
+    held = [coin.decide(s, PositionView(1, 100), Consensus()) for _ in range(3)]
+    assert held[:2] == [None, None] and held[2].exit
+
+
+def test_audit_rejects_a_loser_and_explains_why(tape):
+    from quorum.backtest import audit
+
+    loser = simulate(spec("mean_reverter"), tape, params={"entry_z": 0.5, "exit_z": 3.0})
+    verdict = audit(spec("mean_reverter"), tape, loser)
+    if loser["return"] <= 0:
+        assert verdict["verdict"] == "reject" and "loses money after costs" in verdict["reasons"]
+    assert 0 < verdict["p_value"] <= 1
+    assert {n["param"] for n in verdict["sensitivity"]} == {"window", "entry_z", "exit_z"}
+
+
+def test_audit_never_clears_a_strategy_for_real_money(tape):
+    from quorum.backtest import audit
+
+    for strategy in ("breakout", "trend_rider", "council"):
+        result = simulate(spec(strategy), tape)
+        assert audit(spec(strategy), tape, result)["verdict"] in {"reject", "rebuild", "testnet"}
+
+
+def test_walk_forward_leaves_an_embargo_before_each_test(history):
+    from quorum.backtest import EMBARGO
+
+    result = run_walk_forward(spec(), history, folds=3)
+    bar = result["bar_ms"]
+    for fold in result["walk_forward"]["folds"]:
+        assert (fold["test_start"] - fold["train_end"]) // bar >= EMBARGO + 1
