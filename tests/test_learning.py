@@ -26,10 +26,17 @@ def test_history_keeps_the_last_forty_calls():
     assert Reputation.from_dict(rep.to_dict()).hits == rep.hits
 
 
+def record_of(results: list[bool], weight: float = 1.0) -> Reputation:
+    rep = Reputation()
+    for hit in results:
+        rep.record(hit, weight)
+    return rep
+
+
 def test_shrinkage_pulls_a_short_record_toward_the_overall_score():
-    lucky = Reputation(hits=3, calls=3)
+    lucky = record_of([True] * 3)
     assert lucky.shrunk(0.5) < 0.7  # three right calls are not proof
-    seasoned = Reputation(hits=90, calls=100)
+    seasoned = record_of([i % 10 != 0 for i in range(100)])  # right nine times in ten
     assert seasoned.shrunk(0.5) > 0.8
 
 
@@ -101,3 +108,98 @@ def test_profile_lists_markets_and_regimes_separately():
     prof = council.profile("a")
     assert [m["name"] for m in prof["markets"]] == [KEY]
     assert [r["name"] for r in prof["regimes"]] == ["trend", "chop"]
+
+
+def test_recent_calls_outweigh_old_ones():
+    turned_bad = record_of([True] * 300 + [False] * 150)
+    always_ok = record_of([i % 2 == 0 for i in range(450)])
+    assert turned_bad.hits > always_ok.hits  # more right calls in total
+    assert turned_bad.accuracy < always_ok.accuracy  # but it is the one that stopped working
+
+
+def test_confident_and_big_calls_count_more():
+    from quorum.learning import call_weight
+
+    assert call_weight(1.0, 0.02, 0.01) > call_weight(0.2, 0.02, 0.01)
+    assert call_weight(0.8, 0.03, 0.01) > call_weight(0.8, 0.001, 0.01)
+    assert call_weight(1.0, 1.0, 0.01) == 2.0  # capped
+
+
+def test_a_confidently_wrong_analyst_falls_faster():
+    loud = record_of([False] * 20, weight=2.0)
+    timid = record_of([False] * 20, weight=0.5)
+    assert loud.accuracy < timid.accuracy
+
+
+def test_old_saved_records_load_without_weighted_counts():
+    rep = Reputation.from_dict({"hits": 30, "calls": 40, "history": [1, 0]})
+    assert (rep.w_hits, rep.w_calls) == (30.0, 40.0)
+    assert Reputation.from_dict(rep.to_dict()).w_calls == 40.0
+
+
+def teach(council: Council, rounds: int, seed: int = 1) -> float:
+    """A market that rises or falls each step. "good" and "fair" call it right 70% of the time, "liar" wrong
+    70%, "noise" at random. Returns how often the final vote pointed the right way over the last 200 rounds."""
+    import random
+
+    rng, price, right = random.Random(seed), 100.0, 0
+    for i in range(rounds):
+        t = i * BAR * 8
+        up = rng.random() < 0.5
+        good = 1.0 if up == (rng.random() < 0.7) else -1.0
+        fair = 1.0 if up == (rng.random() < 0.7) else -1.0
+        liar = -1.0 if up == (rng.random() < 0.7) else 1.0
+        noise = rng.choice([-1.0, 1.0])
+        for name, d in (("good", good), ("fair", fair), ("liar", liar), ("noise", noise)):
+            council.hear(name, KEY, Reading("trend", d, 0.8, name), price, t, BAR, 0.01)
+        council.observe(KEY, price, t, BAR, 0.01)
+        vote = council.consensus(KEY, t, BAR)
+        if i >= rounds - 200:
+            right += (vote.direction > 0) == up
+        price *= 1.01 if up else 0.99
+        council.score({KEY: price}, t + BAR * 8)
+    return right / 200
+
+
+def test_the_blender_learns_to_read_a_liar_backwards():
+    council = Council()
+    teach(council, 1500)
+    w = council.blenders[KEY].weights
+    assert w["good"] > 0.3 and w["fair"] > 0.3 and w["liar"] < -0.3
+    assert abs(w["noise"]) < 0.3
+
+
+def test_the_blender_only_votes_once_it_has_proven_itself():
+    from quorum.learning import MIN_SAMPLES
+
+    council = Council()
+    teach(council, MIN_SAMPLES - 10)
+    assert council.blender_share(KEY) == 0.0
+    teach(council, 1500, seed=2)
+    assert council.blender_share(KEY) > 0.3
+
+
+def test_learning_how_to_combine_beats_weighting_alone():
+    from quorum import learning
+
+    seeds = (1, 2, 3)
+    with_blender = sum(teach(Council(), 1500, seed) for seed in seeds) / len(seeds)
+    original = learning.MAX_SHARE
+    learning.MAX_SHARE = 0.0  # the weighted vote on its own
+    try:
+        without = sum(teach(Council(), 1500, seed) for seed in seeds) / len(seeds)
+    finally:
+        learning.MAX_SHARE = original
+    assert with_blender > without + 0.04  # the weighted vote lets the liar break ties the wrong way
+    assert with_blender > 0.75
+
+
+def test_blenders_survive_saving():
+    from quorum.learning import Blender
+
+    council = Council()
+    teach(council, 300)
+    again = Council()
+    again.load_blenders(council.blender_state())
+    assert again.blenders[KEY].weights == council.blenders[KEY].weights
+    assert isinstance(again.blenders[KEY], Blender)

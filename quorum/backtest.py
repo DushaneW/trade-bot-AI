@@ -128,6 +128,9 @@ def record(spec: BacktestSpec, history: dict[str, list[Candle]], progress: Progr
                 s = series[key].tail(220)
                 atr_frac = float(ta.atr(s.high, s.low, s.close)[-1] / s.price)
                 tape.council.hear(aid, key, reading, s.price, t, tape.bar_ms, atr_frac, regime[key])
+        for key, s in series.items():
+            w = s.tail(220)
+            tape.council.observe(key, s.price, t, tape.bar_ms, float(ta.atr(w.high, w.low, w.close)[-1] / s.price))
         tape.votes[i] = {k: tape.council.consensus(k, t, tape.bar_ms, regime[k]) for k in tape.keys}
         tape.regimes[i] = regime
         tape.corr[i] = corr

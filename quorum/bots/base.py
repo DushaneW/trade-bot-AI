@@ -48,9 +48,11 @@ class Reading:
 
 @dataclass
 class Consensus:
-    direction: float = 0.0   # reputation-weighted, -1..1
+    direction: float = 0.0   # reputation-weighted, -1..1, with the blender's view mixed in once it has earned it
     risk_off: float = 0.0    # 0 calm .. 1 everyone is warning
     voices: list[dict[str, Any]] = field(default_factory=list)
+    learned: float | None = None  # the blender's own view, -1..1, before mixing
+    learned_share: float = 0.0    # how much of `direction` came from the blender
 
 
 @dataclass

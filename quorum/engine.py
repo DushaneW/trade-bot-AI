@@ -168,6 +168,7 @@ class Engine:
             await self._mount_account(rec)
         for aid, data in self.store.reputations().items():
             self.council.reputation[aid] = Reputation.from_dict(data)
+        self.council.load_blenders(self.store.setting("council_blenders", {}))
         self.exchange_stops = bool(self.store.setting("exchange_stops", True))
         for cfg in self.store.bots():
             if cfg["strategy"] not in STRATEGIES:
@@ -454,6 +455,7 @@ class Engine:
             self._save_bot(bot)
         for aid, rep in self.council.reputation.items():
             self.store.save_reputation(aid, rep.to_dict())
+        self.store.set_setting("council_blenders", self.council.blender_state())
 
     # ------------------------------------------------------------------ kill switch
 
@@ -553,6 +555,11 @@ class Engine:
                 sig = Signal(bot.id, key, reading.kind, reading.direction, reading.confidence,
                              reading.note, s.price)
                 self.bus.publish("signal", {**sig.to_dict(), "bot_name": bot.config["name"]})
+
+        for key, s in fresh.items():  # what everyone said on this bar, for the blender to learn from
+            w = s.tail(WINDOW_BARS)
+            atr_frac = float(ta.atr(w.high, w.low, w.close)[-1] / s.price)
+            self.council.observe(key, s.price, now, self.bar_ms[key], atr_frac)
 
         traders = [b for b in self.bots.values() if b.is_trader and b.config["account_id"] == acc.id]
         for bot in traders:
