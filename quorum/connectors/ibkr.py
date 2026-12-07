@@ -80,6 +80,10 @@ class IBKRConnector(Connector):
             order.orderRef = client_id
         trade = self.ib.placeOrder(await self._contract(symbol), order)
         await self._wait(trade)
+        if trade.orderStatus.status not in DONE:
+            # Still working (outside market hours, say). Left alone it could fill later, behind the books' back.
+            self.ib.cancelOrder(trade.order)
+            await self._wait(trade)
         status = trade.orderStatus
         if status.status != "Filled" and not status.filled:
             raise RuntimeError(f"IBKR did not fill the order: {status.status}")

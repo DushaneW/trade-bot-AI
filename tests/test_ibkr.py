@@ -104,6 +104,21 @@ async def test_an_unfilled_order_raises():
         await conn(fills=False).market_order("AAPL", Side.SELL, 2)
 
 
+async def test_an_order_still_working_after_the_wait_is_cancelled(monkeypatch):
+    monkeypatch.setattr("quorum.connectors.ibkr.ORDER_TIMEOUT_S", 0)
+    c = conn()
+    place = c.ib.placeOrder
+
+    def stuck(contract, order):
+        trade = place(contract, order)
+        trade.orderStatus.status, trade.orderStatus.filled = "Submitted", 2.0  # two of five filled, then nothing
+        return trade
+    c.ib.placeOrder = stuck
+    result = await c.market_order("AAPL", Side.BUY, 5)
+    assert c.ib.cancelled == [c.ib.orders[-1].order.orderId]
+    assert result.qty == 2.0
+
+
 async def test_stops_rest_fill_and_cancel():
     c = conn()
     oid = await c.place_stop("AAPL", Side.SELL, 5, 95.123)
