@@ -1,9 +1,11 @@
-"""Connector logic that can be checked without a network: the simulator and ccxt response parsing."""
+"""Connector logic that can be checked without a network: the simulator, ccxt parsing and faked broker APIs."""
+import httpx
 import pytest
 
 from quorum.connectors import build
 from quorum.connectors.crypto import _fees, _reason
 from quorum.connectors.sim import SimConnector
+from quorum.connectors.stocks import AlpacaConnector
 from quorum.models import Market, Side
 
 
@@ -118,3 +120,39 @@ async def test_every_crypto_venue_builds_and_reports_stop_support():
             assert conn.supports_stops == (venue not in NO_EXCHANGE_STOPS), venue
         finally:
             await conn.close()
+
+
+def fake_alpaca(status_after_cancel, filled="0"):
+    """An Alpaca whose market order sits in the book until it is cancelled."""
+    calls = []
+
+    def handle(request):
+        calls.append((request.method, request.url.path))
+        if request.method == "POST":
+            return httpx.Response(200, json={"id": "o1", "status": "new"})
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        cancelled = any(m == "DELETE" for m, _ in calls)
+        return httpx.Response(200, json={"id": "o1", "status": status_after_cancel if cancelled else "new",
+                                         "filled_qty": filled if cancelled else "0",
+                                         "filled_avg_price": "101.0" if cancelled and filled != "0" else None})
+    conn = AlpacaConnector("k", "s")
+    conn.trade = httpx.AsyncClient(base_url="https://paper-api.alpaca.markets", transport=httpx.MockTransport(handle))
+    return conn, calls
+
+
+async def test_an_alpaca_order_left_unfilled_is_cancelled_not_booked(monkeypatch):
+    monkeypatch.setattr("quorum.connectors.stocks.FILL_POLL_S", 0)
+    conn, calls = fake_alpaca("canceled")
+    with pytest.raises(RuntimeError, match="did not fill"):
+        await conn.market_order("AAPL", Side.BUY, 3)
+    assert ("DELETE", "/v2/orders/o1") in calls
+    await conn.close()
+
+
+async def test_an_alpaca_order_partly_filled_books_only_what_filled(monkeypatch):
+    monkeypatch.setattr("quorum.connectors.stocks.FILL_POLL_S", 0)
+    conn, _ = fake_alpaca("canceled", filled="1.5")
+    result = await conn.market_order("AAPL", Side.BUY, 3)
+    assert (result.price, result.qty) == (101.0, 1.5)
+    await conn.close()

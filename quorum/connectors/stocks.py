@@ -10,6 +10,8 @@ from ..models import Candle, Market, Side
 from .base import Connector, ExecResult, KeyCheck, StopState
 
 TF = {"1m": "1Min", "5m": "5Min", "15m": "15Min", "1h": "1Hour", "1d": "1Day"}
+FINAL = {"filled", "canceled", "expired", "rejected", "done_for_day"}
+FILL_POLL_S = 0.5
 
 
 class AlpacaConnector(Connector):
@@ -59,12 +61,18 @@ class AlpacaConnector(Connector):
         r.raise_for_status()
         oid = r.json()["id"]
         for _ in range(10):
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(FILL_POLL_S)
             o = (await self.trade.get(f"/v2/orders/{oid}")).json()
-            if o.get("filled_avg_price"):
-                return ExecResult(float(o["filled_avg_price"]), float(o["filled_qty"]), 0.0)
-        bars = await self.candles(symbol, 1)
-        return ExecResult(bars[-1].close if bars else 0.0, qty, 0.0)
+            if o.get("status") in FINAL:
+                break
+        else:
+            # Market closed or no liquidity: the order would fill at some later open, unseen by the books.
+            await self.trade.delete(f"/v2/orders/{oid}")
+            o = (await self.trade.get(f"/v2/orders/{oid}")).json()
+        filled = float(o.get("filled_qty") or 0)
+        if filled <= 0 or not o.get("filled_avg_price"):
+            raise RuntimeError(f"Alpaca did not fill the order: {o.get('status', 'unknown')}")
+        return ExecResult(float(o["filled_avg_price"]), filled, 0.0)
 
     async def holdings(self, symbol: str) -> float | None:
         r = await self.trade.get(f"/v2/positions/{symbol}")
