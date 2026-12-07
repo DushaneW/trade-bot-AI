@@ -10,7 +10,9 @@ from .base import Connector, ExecResult, KeyCheck, StopState
 
 # Venues that keep trigger orders in a separate book and need a flag to look them up or cancel them.
 TRIGGER_PARAMS = {"okx": {"trigger": True}, "bybit": {"trigger": True}, "bitget": {"trigger": True},
-                  "kucoin": {"stop": True}, "gate": {"trigger": True}, "mexc": {"trigger": True}}
+                  "kucoin": {"stop": True}, "gate": {"trigger": True}, "mexc": {"trigger": True},
+                  "myokx": {"trigger": True}, "okxus": {"trigger": True}, "bybiteu": {"trigger": True},
+                  "gateeu": {"trigger": True}}
 STOP_LIMIT_ROOM = 0.01  # a stop-limit may fill up to 1% past its trigger, so a fast fall still gets out
 BOOK_DEPTH = 0.005      # order-book imbalance counts resting size within 0.5% of the mid price
 

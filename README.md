@@ -143,7 +143,7 @@ The dashboard lives at `http://127.0.0.1:8420`.
 The first time you open Quorum there are no accounts and no bots. The Chair greets you and asks:
 
 1. **What do you want to trade?** Crypto, US stocks or forex.
-2. **Where is your account?** Eighteen crypto exchanges, from Binance and Bybit to Bitvavo and Kraken. Alpaca or Interactive Brokers for stocks, OANDA for forex.
+2. **Where is your account?** Thirty-eight crypto exchanges, from Binance and Bybit to Bitvavo, Kraken and WhiteBIT. Alpaca or Interactive Brokers for stocks, OANDA for forex.
 3. **Your API key.** It shows where to create one. The key needs to trade but **must not be able to withdraw**. The Chair checks it with the exchange and shows your free balance. The key is stored encrypted and never appears in the chat.
 4. **Which markets?** Only pairs the exchange really lists.
 5. **How much?** The part of your balance the team may use, say 100 USDT. The rest of your account is never touched. Every trader places real orders, so you confirm that you can lose this money.
@@ -457,15 +457,16 @@ listen on the network without a password.
 
 | | Exchanges and brokers |
 | --- | --- |
-| **Crypto** | Binance, Binance US, Bybit, OKX, Kraken, Coinbase, KuCoin, Bitget, Gate.io, MEXC, Bitvavo, Bitfinex, Crypto.com, HTX, Gemini, Phemex, BingX and Bitstamp via [ccxt](https://github.com/ccxt/ccxt) |
+| **Crypto** | Binance, Binance US, Bybit, Bybit EU, OKX, OKX EEA, OKX US, Kraken, Coinbase, Coinbase Exchange, KuCoin, Bitget, Gate.io, Gate EU, MEXC, Bitvavo, Bitfinex, Crypto.com, HTX, Gemini, Phemex, BingX, Bitstamp, WhiteBIT, Bitrue, BigONE, Poloniex, XT.com, Upbit, BtcTurk, Bitso, CEX.IO, One Trading, Bit2Me, HollaEx, DigiFinex, Tokocrypto and Luno via [ccxt](https://github.com/ccxt/ccxt) |
 | **US stocks** | Alpaca, Interactive Brokers |
 | **Forex** | OANDA |
 
 Live accounts only.
 
-Backup stops on the exchange work everywhere except Bitstamp, Crypto.com, Gemini and BingX, where ccxt cannot
-place stop orders; there the trader's own stop loss does the job while Quorum runs. Exchanges that trade against euros or dollars (Bitvavo, Gemini,
-Bitstamp) are offered BTC/EUR or BTC/USD in setup instead of USDT pairs. Funding and open interest need the
+Backup stops on the exchange work everywhere except Bitstamp, Crypto.com, Gemini, BingX, Poloniex, XT.com, Upbit,
+BtcTurk, Bitso, CEX.IO, DigiFinex and Luno, where ccxt cannot place stop orders; there the trader's own stop loss
+does the job while Quorum runs. Exchanges that trade against euros, dollars or USDC (Bitvavo, Gemini, Bitstamp,
+Bybit EU, Gate EU, One Trading, Bit2Me) are offered BTC/EUR, BTC/USD or BTC/USDC in setup instead of USDT pairs. Funding and open interest need the
 exchange to list a perpetual future for the pair; where it doesn't, Carry and Crowd stay quiet.
 
 **Interactive Brokers** has no API keys: Quorum talks to IB Gateway (or Trader Workstation) running on your

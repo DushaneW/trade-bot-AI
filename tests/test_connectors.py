@@ -99,7 +99,8 @@ async def test_brokers_build_without_touching_the_network():
 
 
 # ccxt has no stop orders for these, so their positions rely on the trader's own stop (README says so).
-NO_EXCHANGE_STOPS = {"bitstamp", "cryptocom", "gemini", "bingx"}
+NO_EXCHANGE_STOPS = {"bitstamp", "cryptocom", "gemini", "bingx", "poloniex", "xt", "upbit", "btcturk", "bitso", "cex",
+                     "digifinex", "luno"}
 
 
 async def test_every_crypto_venue_builds_and_reports_stop_support():
@@ -161,3 +162,14 @@ async def test_oanda_books_the_commission_as_the_fee_not_the_financing():
     result = await conn.market_order("EUR_USD", Side.SELL, 1000)
     assert (result.price, result.qty, result.fee) == (1.085, 1000.0, 0.25)
     await conn.close()
+
+
+def test_setup_asks_for_a_passphrase_exactly_where_the_exchange_needs_one():
+    import ccxt
+
+    from quorum.connectors import NEEDS_PASSPHRASE, VENUES
+
+    for venue in VENUES["crypto"]:
+        needed = getattr(ccxt, venue)().requiredCredentials
+        assert bool(needed.get("password")) == (venue in NEEDS_PASSPHRASE), venue
+        assert not any(needed.get(k) for k in ("uid", "login", "privateKey", "walletAddress")), venue

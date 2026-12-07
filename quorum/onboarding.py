@@ -62,6 +62,30 @@ KEY_HELP = {
             "ActiveX and Socket Clients and untick Read-Only API. Keep it running while Quorum trades.",
     "alpaca": "Alpaca dashboard, live account → API Keys → Generate. Keys from a paper account will not work.",
     "oanda": "OANDA → Manage API Access → Generate token. Your account ID is shown on the account page.",
+    "bybiteu": "Bybit EU → Profile → API → Create New Key → System-generated. Grant Spot trading. "
+               "Leave withdrawals off.",
+    "gateeu": "Gate EU → API Management → Create key. Spot trade. Not withdraw.",
+    "myokx": "OKX (EEA) → Profile → API → Create API key. Permissions: Read and Trade. Not Withdraw.",
+    "okxus": "OKX US → Profile → API → Create API key. Permissions: Read and Trade. Not Withdraw.",
+    "coinbaseexchange": "Coinbase Exchange → API settings → New key with View and Trade, and note its passphrase. "
+                        "Not Transfer.",
+    "whitebit": "WhiteBIT → API settings → create a key with trading allowed and withdrawals off.",
+    "bitrue": "Bitrue → API settings → create a key with trading allowed and withdrawals off.",
+    "bigone": "BigONE → API settings → create a key with trading allowed and withdrawals off.",
+    "poloniex": "Poloniex → API settings → create a key with trading allowed and withdrawals off.",
+    "xt": "XT.com → API settings → create a key with trading allowed and withdrawals off.",
+    "upbit": "Upbit → API settings → create a key with trading allowed and withdrawals off. Upbit also asks for "
+             "the IP address the key may be used from: enter this computer's public IP.",
+    "btcturk": "BtcTurk → API settings → create a key with trading allowed and withdrawals off.",
+    "bitso": "Bitso → API settings → create a key with trading allowed and withdrawals off.",
+    "cex": "CEX.IO → API settings → create a key with trading allowed and withdrawals off.",
+    "onetrading": "One Trading → API settings → create a key with trading allowed and withdrawals off.",
+    "bit2me": "Bit2Me → API settings → create a key with trading allowed and withdrawals off.",
+    "hollaex": "HollaEx → API settings → create a key with trading allowed and withdrawals off.",
+    "digifinex": "DigiFinex → API settings → create a key with trading allowed and withdrawals off.",
+    "tokocrypto": "Tokocrypto → API settings → create a key with trading allowed and withdrawals off.",
+    "luno": "Luno → API settings → create a key with trading allowed and withdrawals off. Luno calls the "
+            "permissions Perm_R_Balance, Perm_R_Orders and Perm_W_Orders; leave Perm_W_Withdrawals off.",
 }
 
 

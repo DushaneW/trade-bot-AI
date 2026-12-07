@@ -13,6 +13,9 @@ What changed for the people running Quorum. Newest first.
 
 ### New
 
+- **Twenty more crypto exchanges:** Bybit EU, Gate EU, OKX EEA, OKX US, Coinbase Exchange, WhiteBIT, Bitrue,
+  BigONE, Poloniex, XT.com, Upbit, BtcTurk, Bitso, CEX.IO, One Trading, Bit2Me, HollaEx, DigiFinex, Tokocrypto
+  and Luno. Setup asks for a passphrase exactly where the exchange needs one.
 - **Market state before any rule.** Each market's volatility, memory (variance ratio), drift (Kalman slope),
   jumps and impact are measured on every candle, decorrelated, and turned into a regime: trend, revert, noise or
   shock. A Wasserstein distance flags a changed return distribution. See docs/market-state.md.
@@ -53,6 +56,8 @@ What changed for the people running Quorum. Newest first.
 
 ### Fixed
 
+- Market buys failed on exchanges that size a market buy in money rather than coins (Coinbase, Gate, HTX,
+  Poloniex, XT.com and others). Quorum now passes the last price so ccxt can work out the amount to spend.
 - A closed trade's result now includes the fee paid to open it, not only the fee to close it. Form, Kelly
   sizing and the post-mortem were reading results slightly better than the money.
 - Restarting Quorum no longer resets the daily and weekly loss limits to the current equity.
