@@ -236,7 +236,10 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
             hit = risk.stop_triggered(ledger, limits, key, worst)
             if hit:
                 side = 1 if pos.qty > 0 else -1
-                stop_px = pos.avg_price * (1 - side * limits.stop_loss_pct)
+                if hit.startswith("Trailing"):
+                    stop_px = pos.peak_price * (1 - side * limits.trailing_stop_pct)
+                else:
+                    stop_px = pos.avg_price * (1 - side * limits.stop_loss_pct)
                 px = min(stop_px, opens[key]) if pos.qty > 0 else max(stop_px, opens[key])  # gaps fill worse
                 fill(key, Side.SELL if pos.qty > 0 else Side.BUY, abs(pos.qty), px, hit, t, i)
 

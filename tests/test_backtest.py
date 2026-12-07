@@ -160,3 +160,18 @@ def test_walk_forward_leaves_an_embargo_before_each_test(history):
     bar = result["bar_ms"]
     for fold in result["walk_forward"]["folds"]:
         assert (fold["test_start"] - fold["train_end"]) // bar >= EMBARGO + 1
+
+
+def test_a_trailing_stop_fills_at_its_own_level_not_at_the_stop_loss():
+    from quorum.backtest import RandomEntries
+
+    # Flat, then a climb to 130, then one bar that dips to 120: the trailing stop at 5% off the peak fires.
+    prices = [100.0] * 110 + [100 + 3 * i for i in range(1, 11)] + [130.0] * 3
+    candles = [Candle(i * 60_000, p, p * 1.001, p * 0.999, p, 1e9) for i, p in enumerate(prices)]
+    candles.append(Candle(len(prices) * 60_000, 130.0, 130.0, 120.0, 121.0, 1e9))
+    candles += [Candle((len(prices) + 1 + i) * 60_000, 121.0, 121.0, 121.0, 121.0, 1e9) for i in range(3)]
+    s = BacktestSpec("breakout", ["X"], Market.CRYPTO, limits={"trailing_stop_pct": 0.05, "stop_loss_pct": 0.5})
+    t = record(s, {"X": candles})
+    result = simulate(s, t, trader=RandomEntries(1.0, 10_000, 0.5, 0))
+    stop = next(x for x in result["trade_log"] if x["reason"].startswith("Trailing"))
+    assert stop["price"] == pytest.approx(130 * 0.95, rel=0.002)
