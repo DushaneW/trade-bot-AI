@@ -91,8 +91,10 @@ class IBKRConnector(Connector):
         return ExecResult(float(status.avgFillPrice), float(status.filled), fee)
 
     async def place_stop(self, symbol: str, side: Side, qty: float, trigger: float) -> str:
-        order = StopOrder("SELL" if side == Side.SELL else "BUY", self.normalize_qty(symbol, qty), round(trigger, 2),
-                          tif="GTC")
+        qty = self.normalize_qty(symbol, qty)
+        if qty < 1:
+            raise RuntimeError("Position is too small for a stop order")
+        order = StopOrder("SELL" if side == Side.SELL else "BUY", qty, round(trigger, 2), tif="GTC")
         trade = self.ib.placeOrder(await self._contract(symbol), order)
         oid = str(trade.order.orderId)
         self._stops[oid] = trade

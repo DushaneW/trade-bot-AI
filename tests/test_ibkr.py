@@ -119,6 +119,13 @@ async def test_an_order_still_working_after_the_wait_is_cancelled(monkeypatch):
     assert result.qty == 2.0
 
 
+async def test_a_stop_for_less_than_a_share_is_refused():
+    c = conn()
+    with pytest.raises(RuntimeError, match="too small"):
+        await c.place_stop("AAPL", Side.SELL, 0.4, 95)
+    assert c.ib.orders == []
+
+
 async def test_stops_rest_fill_and_cancel():
     c = conn()
     oid = await c.place_stop("AAPL", Side.SELL, 5, 95.123)
