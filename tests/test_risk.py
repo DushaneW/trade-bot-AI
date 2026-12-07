@@ -134,10 +134,12 @@ def test_three_losses_in_a_row_slow_a_trader_down_even_when_it_is_up_overall():
     assert form([10, 10, 10, -1, -1, -1], 100) == 0.75
 
 
-def test_the_ledger_remembers_only_the_last_twenty_results():
-    led = Ledger(1000.0)
-    for i in range(25):
+def test_the_ledger_remembers_a_bounded_history_of_results():
+    from quorum.ledger import RECENT
+
+    led = Ledger(1_000_000.0)
+    for i in range(RECENT + 5):
         led.apply(Fill("o", "b", KEY, Side.BUY, 1, 10, 0.0, Mode.LIVE, "t"))
         led.apply(Fill("o", "b", KEY, Side.SELL, 1, 10 + (1 if i % 2 else -1), 0.0, Mode.LIVE, "t"))
-    assert len(led.recent) == 20 and led.recent[-1] == -1.0  # i = 24, the last, closed at a loss
+    assert len(led.recent) == RECENT and led.recent[-1] == -1.0  # i = RECENT + 4 is even: closed at a loss
     assert Ledger.from_state(led.to_state()).recent == led.recent

@@ -37,8 +37,9 @@ from .bots import ANALYSTS, TRADERS, Consensus, PositionView, Series
 from .learning import Council
 from .ledger import Ledger
 from .models import Candle, Fill, Market, Mode, Side, new_id
-from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, form, tail_room, vol_scale
+from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, record_scale, tail_room, vol_scale
 from .state import measure
+from .stats import describe, trade_returns
 
 log = logging.getLogger(__name__)
 
@@ -260,7 +261,7 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
                     pending.append((key, intent.side, abs(pos.qty), f"exit:{intent.reason}"))
             else:
                 size = min(max(intent.size, 0) * size_mult * conviction(vote.direction)
-                           * form(ledger.recent, ledger.budget) * vol_scale(tape.vols[i].get(key)), 1)
+                           * record_scale(ledger.recent, ledger.budget) * vol_scale(tape.vols[i].get(key)), 1)
                 pending.append((key, intent.side, equity * size / closes[key], intent.reason))
 
     # Mark open positions at the final close; report them rather than pretending they closed.
@@ -369,6 +370,7 @@ def run_walk_forward(spec: BacktestSpec, history: dict[str, list[Candle]], progr
         "bars": sum(o["bars"] for o in tests), "bar_ms": tape.bar_ms,
         "start": curve[0][0], "end": curve[-1][0], "open_positions": tests[-1]["open_positions"],
         "analysts": _analyst_report(tape), "seconds": round(time.perf_counter() - started, 2),
+        "edge": describe(trade_returns([t["pnl"] for t in closed], spec.budget), trials=len(grid)),
         "walk_forward": {"folds": rows, "settings_tried": len(grid), "in_sample": in_sample,
                          "out_of_sample": out_sample, "tunable": list(TRADERS[spec.strategy].tunable)},
     }
@@ -489,4 +491,5 @@ def _metrics(spec: BacktestSpec, curve, hold_curve, trades, fees: float, final_e
         "equity_curve": [[int(t), round(float(v), 4)] for t, v in curve[::step]],
         "hold_curve": [[int(t), round(float(v), 4)] for t, v in hold_curve[::step]],
         "trade_log": trades[-200:],
+        "edge": describe(trade_returns([t["pnl"] for t in closed], spec.budget)),
     }

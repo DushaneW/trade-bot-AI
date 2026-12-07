@@ -909,6 +909,7 @@ const views = {
       const pos = Object.entries(b.positions ?? {});
       return `<div class="card open"><div class="card-head">Equity<span class="meta">${fmt.money(b.equity)} of ${fmt.money(b.budget)}</span></div>
           <div class="card-body"><div><div class="item" style="grid-template-columns:1fr">${chart(detail.equity_curve, b.budget)}</div></div></div></div>
+        ${edgeCard(b.edge, "Is there an edge?")}
         ${pos.length ? `<div class="card open"><div class="card-head">Open positions<span class="meta">${pos.length}</span></div><div class="card-body"><div>
           ${pos.map(([k, p]) => { const u = (p.price - p.avg_price) * p.qty; return `<div class="item"><span class="st ok"></span><div><b>${esc(sym(k))}</b><div class="sub"><span>${fmt.qty(p.qty)} at ${fmt.price(p.avg_price)}, now ${fmt.price(p.price)}</span>${p.stop_price ? `<span title="Resting on the exchange, so it works while this computer is off">Exchange stop at ${fmt.price(p.stop_price)}</span>` : ""}</div></div><span class="${fmt.tone(u)}">${fmt.signed(u)}</span></div>`; }).join("")}
         </div></div></div>` : ""}`;
@@ -1270,6 +1271,7 @@ const views = {
         <div class="figures figs3" style="padding:0;margin:0">${figs.map(([k, v, s]) => `<div class="fig"><small>${k}</small><b>${v}</b><small>${s}</small></div>`).join("")}</div>
         <div class="card open" style="margin-top:12px"><div class="card-head">Equity<span class="meta"><span class="key k1"></span>strategy <span class="key k2"></span>buy and hold</span></div>
           <div class="card-body"><div><div class="item" style="grid-template-columns:1fr">${compareChart(r.equity_curve, r.hold_curve, r.budget)}</div></div></div></div>
+        ${edgeCard(r.edge, "Edge in this test")}
         <div class="two" style="margin-top:12px;align-items:start">
           <div class="card open"><div class="card-head">Analysts during the test<span class="meta">accuracy</span></div><div class="card-body"><div>
             ${analysts.map((a) => `<div class="item" style="align-items:center">${avatar({ id: a.key, strategy: a.key, role: "analyst" }, "s")}<div><b>${esc(a.persona)}</b> <span class="muted">· ${esc(a.title)}</span></div><span class="${a.accuracy >= 0.5 ? "up" : "down"}">${Math.round(a.accuracy * 100)}% of ${a.calls}</span></div>`).join("")}
@@ -1442,6 +1444,23 @@ function learnedNote(m) {
 }
 
 const LIMIT_FIELDS = ["stop_loss_pct", "max_drawdown_pct", "daily_loss_pct", "max_position_pct", "weekly_loss_pct"];
+
+// Per-trade statistics from stats.describe, in words the owner can check.
+function edgeCard(e, title) {
+  if (!e || e.trades < 2) return "";
+  const pct = (v, d = 2) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(d)}%`;
+  const rows = [
+    ["Growth per trade", `${pct(e.geometric)} <span class="muted">(average ${pct(e.arithmetic)})</span>`, "Compounded, which is what your balance sees; the plain average is always higher"],
+    ["95% interval", `${pct(e.ci_low)} to ${pct(e.ci_high)}`, e.ci_low > 0 ? "Above zero: the edge is unlikely to be luck" : "Includes zero: no proof of an edge yet"],
+    ["Chance the edge is real", `${(e.psr * 100).toFixed(1)}%`, e.dsr !== e.psr ? `${(e.dsr * 100).toFixed(1)}% after correcting for the settings tried` : "Probabilistic Sharpe ratio"],
+    ["Shape", `skew ${e.skew >= 0 ? "+" : "−"}${Math.abs(e.skew).toFixed(2)}, kurtosis ${e.kurtosis.toFixed(1)}`, "Kurtosis 3 is a normal curve; above it, extreme trades come more often"],
+    ["Trades needed", e.trades_needed ? `${e.trades_needed}` : "n/a", e.trades_needed ? `to be 95% sure at this rate; ${e.trades} so far` : "No positive average to test yet"],
+    ["Sizing", e.trades >= 30 ? `¼ Kelly ×${Math.max(0.25, Math.min(1.25, e.kelly)).toFixed(2)}` : "Form only", e.trades >= 30 ? "From the lower bound of the average, so a lucky streak does not inflate it" : "Kelly sizing starts at 30 closed trades"],
+  ];
+  return `<div class="card open"><div class="card-head">${esc(title)}<span class="meta">${e.trades} closed trades</span></div><div class="card-body"><div>
+    ${rows.map(([k, v, hint]) => `<div class="item" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${k}</b><div class="sub"><span>${hint}</span></div></div><span>${v}</span></div>`).join("")}
+  </div></div></div>`;
+}
 
 function statusTag(a) {
   if (!a.status) return `<span class="tag">checking</span>`;

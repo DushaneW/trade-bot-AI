@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from .models import Fill, Side
 
-RECENT = 20  # closed trades a trader remembers when judging its own form
+RECENT = 500  # closed trades a trader remembers, for its form and for the statistics of its edge
 
 
 @dataclass
@@ -37,7 +37,7 @@ class Ledger:
     fees: float = 0.0
     trades: int = 0
     wins: int = 0
-    recent: list[float] = field(default_factory=list)  # results of the last closed trades, newest last
+    recent: list[float] = field(default_factory=list)  # realised results of closed trades, newest last
 
     def __post_init__(self) -> None:
         self.cash = self.budget

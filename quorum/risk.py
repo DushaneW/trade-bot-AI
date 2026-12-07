@@ -12,6 +12,7 @@ import numpy as np
 
 from .ledger import Ledger
 from .models import Market, Side
+from .stats import size_multiplier, trade_returns
 
 CORRELATED = 0.5  # return correlation from which two markets count as one bet for position limits
 
@@ -60,6 +61,7 @@ def conviction(direction: float) -> float:
 def form(recent: list[float], budget: float) -> float:
     """Size multiplier from a trader's own last closed trades: up to 1.25x on a good run, down to 0.75x on a
     bad one, and never above 0.75x right after three losses in a row. Neutral until it has five results."""
+    recent = recent[-FORM_TRADES:]
     if len(recent) < 5 or budget <= 0:
         return 1.0
     score = sum(recent) / (budget * 0.05)  # results measured against 5% of the budget
@@ -67,6 +69,12 @@ def form(recent: list[float], budget: float) -> float:
     if all(r < 0 for r in recent[-3:]):
         multiplier = min(multiplier, 0.75)
     return multiplier
+
+
+def record_scale(recent: list[float], budget: float) -> float:
+    """Size multiplier from a trader's own record: fractional Kelly once it has 30 trades, its form before that."""
+    kelly = size_multiplier(trade_returns(recent, budget))
+    return kelly if kelly is not None else form(recent, budget)
 
 
 @dataclass
@@ -170,6 +178,7 @@ class RiskManager:
         return Verdict(qty, reason)
 
 
+FORM_TRADES = 20    # the short-term form looks at this many of the latest closed trades
 TAIL_HORIZON = 60   # bars ahead the tail-loss budget looks (an hour on one-minute candles)
 TAIL_ALPHA = 0.975
 STRESS_SIGMAS = 3.0

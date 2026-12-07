@@ -25,9 +25,10 @@ from .connectors.base import StopState
 from .learning import Council, Reputation
 from .ledger import Ledger
 from .models import Fill, Market, Mode, Side, Signal, new_id, now_ms
-from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, form, tail_room, vol_scale
+from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, record_scale, tail_room, vol_scale
 from .security import Vault, mask
 from .state import MarketState, measure
+from .stats import describe, trade_returns
 from .storage import Store
 
 log = logging.getLogger(__name__)
@@ -150,6 +151,7 @@ class Engine:
         self.exchange_stops = True  # keep a backup stop resting on the exchange for every open position
         self._stop_errors: dict[tuple[str, str], tuple[str, float]] = {}
         self._orders: deque[float] = deque()
+        self._edge_cache: dict[tuple, dict] = {}
         self._failures: deque[float] = deque()
         self.skipped: list[str] = []  # saved bots whose strategy plugin is missing
         bus.subscribe("*", self._remember)
@@ -682,8 +684,9 @@ class Engine:
                     await self._execute(bot, key, intent.side, abs(pos.qty), intent.reason)
                 continue
             state = self.market_state.get(key)
-            size = min(max(intent.size, 0) * bot.size_mult * conviction(council.direction)
-                       * form(bot.ledger.recent, bot.ledger.budget) * vol_scale(state.vol if state else None), 1)
+            record = record_scale(bot.ledger.recent, bot.ledger.budget)
+            size = min(max(intent.size, 0) * bot.size_mult * conviction(council.direction) * record
+                       * vol_scale(state.vol if state else None), 1)
             qty = equity * size / self.prices[key]
             await self._execute(bot, key, intent.side, qty, intent.reason, council=council)
 
@@ -904,7 +907,7 @@ class Engine:
             view.update(limits=bot.limits.to_dict(), profile=bot.config.get("profile", "balanced"), **snap,
                         pnl=snap["equity"] - snap["budget"],
                         pnl_pct=(snap["equity"] / snap["budget"] - 1) if snap["budget"] else 0,
-                        form=form(bot.ledger.recent, bot.ledger.budget))
+                        form=record_scale(bot.ledger.recent, bot.ledger.budget), edge=self._edge(bot))
         else:
             view["reputation"] = self.council.rep(bot.id).to_dict()
             view["trust"] = self.council.profile(bot.id)
@@ -940,6 +943,15 @@ class Engine:
                 "running": sum(1 for b in bots if b["enabled"] and not b["paused_reason"]),
             },
         }
+
+    def _edge(self, bot: BotRuntime) -> dict:
+        """The trader's edge statistics, recomputed only when it has closed another trade."""
+        assert bot.ledger is not None
+        key = (bot.id, len(bot.ledger.recent), bot.ledger.trades)
+        if key not in self._edge_cache:
+            self._edge_cache = {k: v for k, v in self._edge_cache.items() if k[0] != bot.id}
+            self._edge_cache[key] = describe(trade_returns(bot.ledger.recent, bot.ledger.budget))
+        return self._edge_cache[key]
 
     def describe_positions(self) -> list[str]:
         """One plain sentence per open position: size, entry, result so far and the stop protecting it."""
