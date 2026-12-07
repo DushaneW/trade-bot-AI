@@ -46,13 +46,29 @@ What changed for the people running Quorum. Newest first.
 
 ### Fixed
 
+- A closed trade's result now includes the fee paid to open it, not only the fee to close it. Form, Kelly
+  sizing and the post-mortem were reading results slightly better than the money.
+- Restarting Quorum no longer resets the daily and weekly loss limits to the current equity.
+- After the circuit breaker tripped, *Resume trading* or a fresh Start let no order through: the old failures
+  tripped it again at once.
+- A strategy exit refused by the circuit breaker no longer leaves the position without its exchange stop.
+- In the chat, only a message that is a command starts or stops the council. "Go through my positions" used to
+  start it.
+- Backtests filled trailing stops at the stop-loss price, which could be far below anything the bar traded.
+- The backtest audit counted entries and results from the last 200 fills only.
+- Alpaca: a market order that did not fill (market closed) was booked as filled and stayed open at Alpaca. It
+  is now cancelled, and only what filled is booked. IBKR does the same.
+- OANDA fills recorded overnight financing as the trading fee.
+- The post-mortem now sees the market regime of short entries.
+- The Chair and Telegram describe a short position as a short.
+- The login lockout no longer says "try again in 0 minutes".
 - Kraken, Coinbase, KuCoin, Bitget and MEXC were treated as having a testnet, so setup offered a testnet checkbox
   for them that led to a broken connection. The checkbox now only appears where a testnet exists.
 - The Chair's Claude prompt now mentions each analyst's accuracy per market mood, which it was already given.
 
 ### For contributors
 
-- 200+ tests covering indicators, the ledger, risk limits, learning, every analyst and trader, backtests,
+- Tests covering indicators, the ledger, risk limits, learning, every analyst and trader, backtests,
   backup stops, the setup chat, notifications, the API, plugins, and that the README matches the code. They run
   on the simulator, without keys or network.
 - Continuous integration on Linux, Windows and macOS with Python 3.10 and 3.12, plus a Docker build check.
