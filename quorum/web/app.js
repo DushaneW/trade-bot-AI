@@ -1055,10 +1055,10 @@ const views = {
           <a class="btn primary" style="margin-left:auto" href="#/accounts/new">Connect account</a></div>
         <div class="list">${accs.map((a) => `
           <div class="list-row"><div><b>${esc(a.name)}</b> ${statusTag(a)}
-            <small>${esc(a.venue)} · ${esc(a.market)} · ${a.venue === "sim" ? "simulated prices" : a.sandbox ? "testnet or practice account" : "real account"}${a.key_hint ? ` · key ${esc(a.key_hint)}` : ""}</small>
+            <small>${esc(a.venue)} · ${esc(a.market)} · ${a.sandbox ? "testnet or practice account" : "real account"}${a.key_hint ? ` · key ${esc(a.key_hint)}` : ""}</small>
             <small>${esc(a.error || a.status?.message || "Checking…")}</small>
             <small>${a.symbols.map(esc).join(", ")}</small></div>
-            <div style="display:flex;gap:8px"><button class="btn" data-check="${a.id}">Check</button>${a.venue === "sim" ? "" : `<button class="btn danger" data-remove="${a.id}">Remove</button>`}</div></div>`).join("")}</div></div>`;
+            <div style="display:flex;gap:8px"><button class="btn" data-check="${a.id}">Check</button><button class="btn danger" data-remove="${a.id}">Remove</button></div></div>`).join("")}</div></div>`;
       $$("[data-check]", el).forEach((b) => b.addEventListener("click", async () => {
         b.disabled = true;
         try { const a = await api(`/api/accounts/${b.dataset.check}/check`, { method: "POST" }); toast(a.status?.message ?? "Checked", !a.status?.ok); await refresh(); render(); }
@@ -1498,7 +1498,6 @@ function statusTag(a) {
   if (!a.status) return `<span class="tag">checking</span>`;
   if (!a.status.ok) return `<span class="tag bad">not working</span>`;
   if (a.data_age > 180 && state.overview?.running) return `<span class="tag bad" title="Open positions keep their exchange stops">no prices for ${Math.round(a.data_age / 60)} min</span>`;
-  if (a.venue === "sim") return `<span class="tag">simulator</span>`;
   if (!a.status.can_trade) return `<span class="tag">prices only</span>`;
   return `<span class="tag ok">ready</span>`;
 }

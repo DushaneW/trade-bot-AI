@@ -78,7 +78,7 @@ def test_sending_the_summary_needs_a_channel_first(open_api):
 
 @pytest.fixture
 def with_account(open_api):
-    acc = open_api.post("/api/accounts", json={"name": "Sim", "market": "crypto", "venue": "sim",
+    acc = open_api.post("/api/accounts", json={"name": "Fake", "market": "crypto", "venue": "fake",
                                                "symbols": ["BTC/USDT", "ETH/USDT"]}).json()
     return open_api, acc
 

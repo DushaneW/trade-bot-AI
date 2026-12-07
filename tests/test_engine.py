@@ -1,4 +1,4 @@
-"""The engine end to end on the simulator: teams, orders, backup stops and restarts."""
+"""The engine end to end on the fake exchange: teams, orders, backup stops and restarts."""
 import pytest
 
 from quorum.engine import ConfigError
@@ -15,7 +15,7 @@ async def test_team_hires_every_analyst_that_fits_the_market(team):
 
 
 async def test_a_second_team_or_a_tiny_budget_is_refused(engine):
-    acc = await engine.add_account({"market": "crypto", "venue": "sim", "symbols": SYMBOLS})
+    acc = await engine.add_account({"market": "crypto", "venue": "fake", "symbols": SYMBOLS})
     with pytest.raises(ConfigError, match="too little"):
         engine.create_team(acc.id, SYMBOLS, 20, ["trend_rider", "breakout"])
     engine.create_team(acc.id, SYMBOLS, 300)
@@ -98,7 +98,7 @@ async def test_correlated_second_entry_is_trimmed(team):
     engine, acc = team
     btc, eth = f"{acc.id}:BTC/USDT", f"{acc.id}:ETH/USDT"
     await buy(engine, acc, "BTC/USDT", money=90)
-    engine.correlation[acc.id][(eth, btc)] = 0.9  # simulated markets are independent; make these move as one
+    engine.correlation[acc.id][(eth, btc)] = 0.9  # the fake markets are independent; make these move as one
     rider = rider_of(engine)
     await engine._execute(rider, eth, Side.BUY, 90 / engine.prices[eth], "test")
     fill = engine.store.fills(rider.id)[0]
@@ -197,5 +197,22 @@ async def test_overview_totals_add_up_across_traders(team):
     assert ov["totals"]["traders"] == 2
     assert ov["totals"]["budget"] == pytest.approx(sum(b["budget"] for b in traders))
     assert ov["totals"]["equity"] == pytest.approx(sum(b["equity"] for b in traders))
-    assert ov["totals"]["testnet"] is True  # the simulated account counts as practice money
+    assert ov["totals"]["testnet"] is True  # the fake account counts as practice money
     assert set(ov["markets"][f"{acc.id}:BTC/USDT"]) >= {"price", "direction", "risk_off", "voices", "regime"}
+
+
+async def test_an_account_on_the_old_simulator_is_skipped_with_its_traders(tmp_path, bus):
+    from quorum.engine import Engine
+    from quorum.security import Vault
+    from quorum.storage import Store
+
+    store = Store(tmp_path / "old.db")
+    store.save_account({"id": "acc_old", "name": "Simulator", "market": "crypto", "venue": "sim", "sandbox": True,
+                        "symbols": SYMBOLS, "created": 0})
+    store.save_bot("bot_old", {"id": "bot_old", "name": "Rider", "strategy": "trend_rider", "account_id": "acc_old",
+                               "symbols": SYMBOLS, "budget": 100})
+    engine = Engine(store, Vault(tmp_path), bus)
+    await engine.start()
+    engine._task.cancel()
+    assert engine.accounts == {} and engine.bots == {} and engine.skipped == ["Rider"]
+    await engine.stop()

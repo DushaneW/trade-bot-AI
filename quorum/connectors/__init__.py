@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from ..models import Market
 from .base import Connector, ExecResult, KeyCheck, StopState
-from .sim import SimConnector
 
 __all__ = ["Connector", "ExecResult", "KeyCheck", "StopState", "build", "VENUES"]
 
@@ -38,8 +37,8 @@ def build(account: dict, secrets: dict) -> Connector:
     market = Market(account["market"])
     sandbox = bool(account.get("sandbox", True))
     tf = account.get("timeframe", "5m")
-    if venue == "sim":
-        return SimConnector(market)
+    if venue not in VENUES[market.value]:
+        raise ValueError(f"{venue} is not an exchange Quorum trades on")
     if market == Market.CRYPTO:
         from .crypto import CryptoConnector
         return CryptoConnector(venue, secrets.get("api_key", ""), secrets.get("secret", ""),

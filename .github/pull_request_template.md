@@ -6,7 +6,7 @@
 
 - [ ] `ruff check quorum tests strategies`
 - [ ] `pytest -q`
-- [ ] Tried in the dashboard on the simulator or a testnet account, if it changes what the owner sees
+- [ ] Tried in the dashboard on a testnet account, if it changes what the owner sees
 
 ## Money and safety
 

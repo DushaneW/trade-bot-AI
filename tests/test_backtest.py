@@ -2,6 +2,7 @@
 import asyncio
 
 import pytest
+from fake_exchange import FakeExchange
 
 from quorum.backtest import (
     FEE,
@@ -16,18 +17,17 @@ from quorum.backtest import (
     run_walk_forward,
     simulate,
 )
-from quorum.connectors.sim import SimConnector
 from quorum.models import Candle, Market
 
 
 @pytest.fixture(scope="module")
 def history():
-    sim = SimConnector()
-    return asyncio.run(_load(sim))
+    fake = FakeExchange()
+    return asyncio.run(_load(fake))
 
 
-async def _load(sim):
-    return {s: await sim.history(s, 900) for s in ("BTC/USDT", "ETH/USDT")}
+async def _load(fake):
+    return {s: await fake.history(s, 900) for s in ("BTC/USDT", "ETH/USDT")}
 
 
 def spec(strategy="breakout", **kw):

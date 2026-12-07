@@ -4,6 +4,11 @@ What changed for the people running Quorum. Newest first.
 
 ## Unreleased
 
+### Changed
+
+- No simulated market in the app any more: accounts connect only to real exchanges and brokers. An account
+  saved on the simulator by an older version is skipped at start, with its traders.
+
 ### New
 
 - **Market state before any rule.** Each market's volatility, memory (variance ratio), drift (Kalman slope),

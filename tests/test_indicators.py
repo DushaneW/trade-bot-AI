@@ -105,10 +105,10 @@ def test_arrays_split_candles_into_columns():
     assert volume.tolist() == [0.0, 10.0, 20.0]
 
 
-async def test_simulated_history_reads_like_a_one_minute_chart():
-    from quorum.connectors.sim import SimConnector
+async def test_fake_history_reads_like_a_one_minute_chart():
+    from fake_exchange import FakeExchange
 
-    candles = await SimConnector().history("ETH/USDT", 200)
+    candles = await FakeExchange().history("ETH/USDT", 200)
     gaps = {b.ts - a.ts for a, b in zip(candles, candles[1:], strict=False)}
     assert len(candles) == 200 and gaps == {60_000}
     assert all(c.low <= min(c.open, c.close) and c.high >= max(c.open, c.close) for c in candles)

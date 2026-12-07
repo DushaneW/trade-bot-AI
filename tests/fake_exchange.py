@@ -1,8 +1,9 @@
-"""Simulated market so Quorum runs out of the box, without any account.
+"""A fake exchange for the tests: no network, no keys, no money.
 
 Prices follow a random walk that switches between calm, trending and
 turbulent regimes, which gives every strategy something to react to.
-A new candle forms every `bar_seconds` of real time.
+A new candle forms every `bar_seconds` of real time. Quorum itself only
+connects to real exchanges and brokers; this lives in tests/ for that reason.
 """
 from __future__ import annotations
 
@@ -11,16 +12,16 @@ import math
 import random
 import time
 
-from ..models import Candle, Market, Side
-from .base import Connector, ExecResult, KeyCheck, StopState
+from quorum.connectors.base import Connector, ExecResult, KeyCheck, StopState
+from quorum.models import Candle, Market, Side
 
 DEFAULTS = {
-    "SIM-BTC": 64000.0,
-    "SIM-ETH": 3200.0,
-    "SIM-SOL": 150.0,
-    "SIM-ACME": 210.0,
-    "SIM-EURUSD": 1.085,
-    # Common pair names so screenshots and tests read naturally; prices are still simulated.
+    "BTC/USD": 64000.0,
+    "ETH/USD": 3200.0,
+    "SOL/USD": 150.0,
+    "ACME": 210.0,
+    "EUR_USD": 1.085,
+    # Real pair names so tests read naturally; the prices are made up.
     "BTC/USDT": 64000.0,
     "ETH/USDT": 3200.0,
     "SOL/USDT": 150.0,
@@ -38,7 +39,7 @@ class _Path:
         self.drift = 0.0
         self.vol = 0.002
         self.candles: list[Candle] = []
-        # Snap to a shared grid so every simulated market prints candles at the same timestamps.
+        # Snap to a shared grid so every fake market prints candles at the same timestamps.
         t0 = (time.time() // bar_seconds) * bar_seconds - bars * bar_seconds
         for i in range(bars):
             self._append(int((t0 + i * bar_seconds) * 1000))
@@ -77,9 +78,9 @@ class _Path:
             self._append(int(self.last_t * 1000))
 
 
-class SimConnector(Connector):
-    venue = "sim"
-    timeframe = "sim"
+class FakeExchange(Connector):
+    venue = "fake"
+    timeframe = "fake"
     poll_seconds = 1.0
     partial_last_bar = False
     supports_stops = True
@@ -118,7 +119,7 @@ class SimConnector(Connector):
 
     async def place_stop(self, symbol: str, side: Side, qty: float, trigger: float) -> str:
         path = self._path(symbol)
-        oid = f"sim-stop-{next(self._ids)}"
+        oid = f"fake-stop-{next(self._ids)}"
         self.stops[oid] = {"symbol": symbol, "side": side, "qty": qty, "trigger": trigger,
                            "since": path.candles[-1].ts, "status": "open"}
         return oid
@@ -143,7 +144,7 @@ class SimConnector(Connector):
         return self.held.get(symbol, 0.0)
 
     async def extras(self, symbol: str) -> dict[str, float]:
-        """Plausible funding, open interest and order-book readings derived from the simulated path."""
+        """Plausible funding, open interest and order-book readings derived from the price path."""
         path = self._path(symbol)
         closes = [c.close for c in path.candles[-60:]]
         drift = closes[-1] / closes[0] - 1 if len(closes) > 1 else 0.0
@@ -161,13 +162,13 @@ class SimConnector(Connector):
     async def history(self, symbol: str, bars: int) -> list[Candle]:
         # A fresh, longer path from the same generator, seeded by length so a run is repeatable.
         # Historical bars are spaced one minute apart so time-based metrics (Sharpe, daily limits)
-        # read like a real 1m chart rather than the 4-second live clock of the simulator.
+        # read like a real 1m chart rather than the 4-second clock of the live fake.
         path = _Path(symbol, DEFAULTS.get(symbol, 100.0), 60.0, bars=bars,
                      seed=f"{symbol}:history:{bars}", keep=bars)
         return path.candles
 
     async def check(self) -> KeyCheck:
-        return KeyCheck(True, True, False, "Simulated market. No real money involved.")
+        return KeyCheck(True, True, False, "Fake exchange for tests.")
 
     async def market_order(self, symbol: str, side: Side, qty: float, client_id: str | None = None) -> ExecResult:
         price = self._path(symbol).price

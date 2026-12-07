@@ -1,4 +1,4 @@
-"""The Chair's first-run setup and its start and stop commands, with a simulated account standing in for Binance."""
+"""The Chair's first-run setup and its start and stop commands, with a fake exchange standing in for Binance."""
 import pytest
 
 from quorum.engine import ConfigError
@@ -20,9 +20,9 @@ async def lead(engine):
     await lead.start()
     real_add = engine.add_account
 
-    async def as_sim(data, require_ok=False):
-        return await real_add({**data, "venue": "sim", "symbols": SYMBOLS}, require_ok)
-    engine.add_account = as_sim
+    async def as_fake(data, require_ok=False):
+        return await real_add({**data, "venue": "fake", "symbols": SYMBOLS}, require_ok)
+    engine.add_account = as_fake
     lead.onboarding._available = lambda acc: SYMBOLS
     yield lead
     await lead.stop()

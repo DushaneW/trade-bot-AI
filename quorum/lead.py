@@ -286,7 +286,7 @@ class Lead:
         hits = []
         for key in self.engine.prices:
             symbol = key.split(":", 1)[1].lower()
-            parts = set(re.findall(r"[a-z0-9]+", symbol)) - {"sim", "usdt", "usd", "usdc"}
+            parts = set(re.findall(r"[a-z0-9]+", symbol)) - {"usdt", "usd", "usdc"}
             if parts & words:
                 hits.append(key)
         return hits

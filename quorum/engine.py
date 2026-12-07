@@ -184,7 +184,10 @@ class Engine:
     async def start(self) -> None:
         """Load saved state. Nothing trades until the owner starts the council."""
         for rec in self.store.accounts():
-            await self._mount_account(rec)
+            try:
+                await self._mount_account(rec)
+            except ValueError as exc:  # an account from an older version on a venue that is gone
+                log.warning("Skipping account %s: %s", rec["id"], exc)
         for aid, data in self.store.reputations().items():
             self.council.reputation[aid] = Reputation.from_dict(data)
         self.council.load_blenders(self.store.setting("council_blenders", {}))
@@ -193,6 +196,10 @@ class Engine:
             if cfg["strategy"] not in STRATEGIES:
                 # A strategy plugin was removed. Keep the record so restoring the file brings the bot back.
                 log.warning("Skipping bot %s: strategy %r is not installed", cfg["id"], cfg["strategy"])
+                self.skipped.append(cfg.get("name") or cfg["id"])
+                continue
+            if cfg["account_id"] not in self.accounts:
+                log.warning("Skipping bot %s: its account was not loaded", cfg["id"])
                 self.skipped.append(cfg.get("name") or cfg["id"])
                 continue
             self._mount_bot(cfg)

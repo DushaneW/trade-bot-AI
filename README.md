@@ -502,7 +502,7 @@ quorum/
 ├── run.py                 start it without the launchers
 ├── Dockerfile · docker-compose.yml
 ├── strategies/            your own analysts and traders
-├── tests/                 one file per module, all on the simulator
+├── tests/                 one file per module, on a fake exchange
 ├── docs/                  architecture.md, strategies.md
 └── quorum/
     ├── engine.py          prices → analysts → vote → traders → risk → orders

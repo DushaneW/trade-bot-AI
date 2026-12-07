@@ -20,8 +20,8 @@ ruff check quorum tests strategies
 pytest -q
 ```
 
-The tests use the built-in simulated market, so they need no network and no exchange keys. The full suite takes
-about half a minute; most of that is the backtest tests replaying history.
+The tests run against a fake exchange (`tests/fake_exchange.py`), so they need no network and no exchange keys.
+Quorum itself has no simulated market. The full suite takes about two minutes; most of that is the backtest tests replaying history.
 
 ## Where things live
 
@@ -29,7 +29,7 @@ about half a minute; most of that is the backtest tests replaying history.
 | --- | --- |
 | `quorum/engine.py` | the main loop: prices, analysts, the vote, traders, risk, orders, backup stops |
 | `quorum/bots/` | analysts and traders |
-| `quorum/connectors/` | exchanges and brokers, plus the simulator |
+| `quorum/connectors/` | exchanges and brokers |
 | `quorum/learning.py` | how analysts are scored and weighted |
 | `quorum/risk.py` | every limit an order passes through |
 | `quorum/web/` | the dashboard: plain HTML, CSS and JavaScript, no build step |

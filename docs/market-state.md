@@ -16,11 +16,11 @@ With log returns r_t = ln(C_t / C_{t-1}):
 | 4 | `tails` | ln((J + 0.5) / (n·p + 0.5)), J = count of \|r_t\| > 4σ_{t-1} over n = 240, p = 6.33e-5 | jumps against what a Gaussian would produce |
 | 5 | `impact` | ln(EWMA₃₀(\|r\| / dollar volume) / median) | how far price moves per unit traded (Amihud) |
 
-The five are not independent by construction. On the simulator, raw `vol` and `impact` correlate at 0.91, because
+The five are not independent by construction. On the tests' fake exchange, raw `vol` and `impact` correlate at 0.91, because
 Amihud contains \|r\|. The vector the rest of the system sees is therefore made orthogonal: each variable is
 robust-standardised over the window (median and MAD), mean-centred, and Gram-Schmidt removes from each the part the
 earlier ones explain, in the order of the table. After this the largest pairwise correlation is 0.00. On the
-simulator, `impact` carries little that `vol` does not, because simulated volume is random; on an exchange it should
+fake exchange, `impact` carries little that `vol` does not, because its volume is random; on an exchange it should
 carry more.
 
 A sixth number, `shift`, is not part of the vector: the 1-Wasserstein distance between the last 120 standardised
