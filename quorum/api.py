@@ -177,6 +177,10 @@ def create_app(data_dir: Path | None = None, strategies_dir: Path | None = None)
                          or m["data"].get("bot") == bot_id or m["data"].get("bot_id") == bot_id][-60:],
         }
 
+    @app.get("/api/bots/{bot_id}/postmortem")
+    def postmortem(bot_id: str) -> dict:
+        return guard(engine.postmortem, bot_id)
+
     @app.post("/api/bots")
     def create_bot(data: dict = Body(...)) -> dict:
         return engine.bot_view(guard(engine.create_bot, data))

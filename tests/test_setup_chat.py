@@ -215,3 +215,17 @@ async def test_the_chair_mentions_the_learned_model_once_it_has_a_say(lead, engi
                         lambda *a, **k: Consensus(0.4, 0.0, [], learned=0.5, learned_share=0.3))
     text, items = lead._rule_answer([key], {key: []})
     assert "learned model leans up (+0.50)" in items[0]["text"] and "30% of the vote" in items[0]["text"]
+
+
+async def test_asking_why_a_trader_is_losing_gets_its_post_mortem(lead, engine, monkeypatch):
+    await finished(lead)
+    rider = next(b for b in engine.bots.values() if b.config["strategy"] == "trend_rider")
+    report = {"category": "A", "title": "Normal variance", "evidence": ["3 trades since the last high."],
+              "do_not_change": ["the risk profile"], "hypotheses": [], "knowledge": {}}
+    monkeypatch.setattr(engine, "postmortem", lambda bot_id: report if bot_id == rider.id else {"category": None})
+    text, items = lead._review_answer("why is Rider losing?")
+    assert len(items) == 1 and items[0]["verb"] == "Class A"
+    assert items[0]["text"].startswith("Rider: normal variance.")
+    assert "Do not change the risk profile." in items[0]["text"]
+    monkeypatch.setattr(engine, "postmortem", lambda bot_id: {"category": None})
+    assert lead._review_answer("post-mortem")[0] == "No trader is in a losing stretch right now."

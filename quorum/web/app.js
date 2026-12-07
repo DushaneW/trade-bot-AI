@@ -828,6 +828,7 @@ const views = {
   async agent(el, id) {
     let detail;
     try { detail = await api(`/api/bots/${id}`); } catch { el.innerHTML = `<div class="empty">This bot no longer exists.</div>`; return {}; }
+    const review = detail.role === "trader" ? await api(`/api/bots/${id}/postmortem`).catch(() => null) : null;
     if (!state.tabs.includes(id)) { state.tabs.push(id); local.set("tabs", state.tabs); renderTabs(); }
     markSeen(id);
     const trader = detail.role === "trader";
@@ -909,6 +910,7 @@ const views = {
       const pos = Object.entries(b.positions ?? {});
       return `<div class="card open"><div class="card-head">Equity<span class="meta">${fmt.money(b.equity)} of ${fmt.money(b.budget)}</span></div>
           <div class="card-body"><div><div class="item" style="grid-template-columns:1fr">${chart(detail.equity_curve, b.budget)}</div></div></div></div>
+        ${postmortemCard(review)}
         ${edgeCard(b.edge, "Is there an edge?")}
         ${pos.length ? `<div class="card open"><div class="card-head">Open positions<span class="meta">${pos.length}</span></div><div class="card-body"><div>
           ${pos.map(([k, p]) => { const u = (p.price - p.avg_price) * p.qty; return `<div class="item"><span class="st ok"></span><div><b>${esc(sym(k))}</b><div class="sub"><span>${fmt.qty(p.qty)} at ${fmt.price(p.avg_price)}, now ${fmt.price(p.price)}</span>${p.stop_price ? `<span title="Resting on the exchange, so it works while this computer is off">Exchange stop at ${fmt.price(p.stop_price)}</span>` : ""}</div></div><span class="${fmt.tone(u)}">${fmt.signed(u)}</span></div>`; }).join("")}
@@ -1445,6 +1447,17 @@ function learnedNote(m) {
 }
 
 const LIMIT_FIELDS = ["stop_loss_pct", "max_drawdown_pct", "daily_loss_pct", "max_position_pct", "weekly_loss_pct"];
+
+function postmortemCard(p) {
+  if (!p || !p.category) return "";
+  const tone = { A: "", B: "", C: "bad", D: "bad" }[p.category];
+  return `<div class="card open"><div class="card-head">Post-mortem: ${esc(p.title)}<span class="meta">class ${p.category}</span></div><div class="card-body"><div>
+    <div class="item" style="grid-template-columns:1fr"><div>${p.evidence.map((e) => `<div class="sub"><span>${esc(e)}</span></div>`).join("")}</div></div>
+    <div class="item" style="grid-template-columns:1fr"><div><b>Do not change</b><div class="sub"><span>${p.do_not_change.map(esc).join("; ")}</span></div></div></div>
+    <div class="item" style="grid-template-columns:1fr"><div><b>Test offline next</b><div class="sub"><span>${p.hypotheses.map(esc).join(" ")}</span></div></div></div>
+    <div class="item ${tone}" style="grid-template-columns:1fr"><div><b>Rule</b><div class="sub"><span>${esc(p.knowledge.rule)} Holds until: ${esc(p.knowledge.invalidated_when)}</span></div></div></div>
+  </div></div></div>`;
+}
 
 const VERDICT = {
   reject: ["Rejected", "bad", "Do not trade this."],

@@ -26,6 +26,7 @@ from .connectors.base import StopState
 from .learning import Council, Reputation
 from .ledger import Ledger
 from .models import Fill, Market, Mode, Side, Signal, new_id, now_ms
+from .postmortem import diagnose
 from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, record_scale, tail_room, vol_scale
 from .security import Vault, mask
 from .state import MarketState, measure
@@ -755,8 +756,10 @@ class Engine:
                     reason + (f" ({note})" if note else ""))
         # What the decision cost in execution: positive when the fill was worse than the price it was made on.
         slippage = (fill_price / price - 1) * (1 if side == Side.BUY else -1) * 10_000
+        state = self.market_state.get(key)
         self._book(bot, key, fill, council, extra={"decision_price": price, "slippage_bps": round(slippage, 2),
-                                                   "client_id": client_id})
+                                                   "client_id": client_id, "regime": self.regime.get(key),
+                                                   "shift": round(state.shift, 3) if state else None})
         await self._sync_stop(bot, key)
 
     def _book(self, bot: BotRuntime, key: str, fill: Fill, council: Any = None, extra: dict | None = None) -> None:
@@ -992,6 +995,17 @@ class Engine:
             self._edge_cache = {k: v for k, v in self._edge_cache.items() if k[0] != bot.id}
             self._edge_cache[key] = describe(trade_returns(bot.ledger.recent, bot.ledger.budget))
         return self._edge_cache[key]
+
+    def postmortem(self, bot_id: str) -> dict:
+        """The cause of the trader's current losing stretch, from its fills and the engine's own health."""
+        bot = self.bots[bot_id]
+        assert bot.ledger is not None
+        since = now_ms() - 86_400_000
+        errors = sum(1 for m in self.bus.history if m["topic"] == "error" and m["data"].get("bot") == bot_id
+                     and m["ts"] >= since)
+        acc = self.accounts.get(bot.config["account_id"])
+        return diagnose(self.store.fills(bot_id, 1000), bot.ledger.budget, errors=errors,
+                        paused_kind=bot.paused_kind, stale=bool(acc and acc.stale()))
 
     def describe_positions(self) -> list[str]:
         """One plain sentence per open position: size, entry, result so far and the stop protecting it."""

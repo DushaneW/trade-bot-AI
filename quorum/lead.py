@@ -40,6 +40,7 @@ DEFAULT_MODEL = "claude-opus-5-5"
 FIRST_BRIEFING_S = 25
 START_WORDS = re.compile(r"^\s*(start|go|begin|resume)\b", re.I)
 STOP_WORDS = re.compile(r"^\s*(stop|pause|halt)\b", re.I)
+REVIEW_QUESTION = re.compile(r"\b(post-?mortem|review|why\b.*\blos\w*|losing)\b", re.I)
 HOLDINGS_QUESTION = re.compile(r"\b(hold|holding|holdings|position|positions|stops?|open trades?)\b", re.I)
 TRADER_QUESTION = re.compile(r"\b(trader|bot|budget|profit|loss|perform|doing|pnl|portfolio|money)", re.I)
 
@@ -290,6 +291,10 @@ class Lead:
 
     async def _answer(self, question: str) -> None:
         markets = self._match_markets(question)
+        if REVIEW_QUESTION.search(question):
+            text, items = self._review_answer(question)
+            self._post(self._message("lead", "answer", text, items=items, source="rules"))
+            return
         if not markets and HOLDINGS_QUESTION.search(question):
             lines = self.engine.describe_positions()
             text = (f"{len(lines)} open position{'s' if len(lines) != 1 else ''}. Each has a stop resting on the "
@@ -444,6 +449,22 @@ class Lead:
             items.append({"verb": verb, "text": text, "target": key})
         lead = "Here is what the analysts see right now." if items else "No analyst covers those markets yet."
         return lead, items
+
+    def _review_answer(self, question: str) -> tuple[str, list[dict]]:
+        """Post-mortem of each trader in a losing stretch, or only the one the question names."""
+        traders = [b for b in self.engine.bots.values() if b.is_trader]
+        named = [b for b in traders if b.config["name"].lower() in question.lower()]
+        items = []
+        for bot in named or traders:
+            report = self.engine.postmortem(bot.id)
+            if report["category"]:
+                items.append({"verb": f"Class {report['category']}", "target": bot.id,
+                              "text": f"{bot.config['name']}: {report['title'].lower()}. "
+                                      f"{' '.join(report['evidence'])} "
+                                      f"Do not change {', '.join(report['do_not_change'])}."})
+        if not items:
+            return "No trader is in a losing stretch right now.", []
+        return "Each losing stretch gets one cause, from the numbers.", items
 
     def _trader_answer(self) -> tuple[str, list[dict]]:
         traders = sorted((b for b in self.engine.overview()["bots"] if b["role"] == "trader"),
