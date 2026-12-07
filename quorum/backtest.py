@@ -178,12 +178,15 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
     trades: list[dict] = []
     pending: list[tuple[str, Side, float, str]] = []  # orders decided on bar i, filled at bar i+1 open
     paused: str | None = None
-    exposure_bars = 0
+    exposure_bars = entries = 0
     day, day_start = None, spec.budget
     week, week_start = None, spec.budget
     hold_qty = {k: (spec.budget / len(keys)) / arrays[k][3][start] for k in keys}
 
     def fill(key: str, side: Side, qty: float, price: float, reason: str, t: int, i: int) -> None:
+        nonlocal entries
+        held = ledger.position(key).qty
+        entries += int(held == 0 or (held > 0) == (side == Side.BUY))  # held may be a numpy float
         sigma = tape.sigmas[i - 1].get(key) or tape.sigmas[i].get(key) or 0.0
         slip = impact(qty * price, arrays[key][4][i] * price, sigma)
         px = price * (1 + (slip if side == Side.BUY else -slip))
@@ -287,6 +290,8 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
                       exposure_bars, tape.bar_ms)
     result.update(
         paused=paused,
+        entries=entries,
+        pnls=[t["pnl"] for t in trades if t["pnl"] != 0],  # every closed result; trade_log keeps only the last 200
         bars=len(equity_curve),
         bar_ms=tape.bar_ms,
         start=equity_curve[0][0],
@@ -308,6 +313,7 @@ def run_backtest(spec: BacktestSpec, history: dict[str, list[Candle]], progress:
     tape = record(spec, history, (lambda p: progress(p * 0.9)) if progress else None)
     result = simulate(spec, tape)
     result["audit"] = audit(spec, tape, result)
+    del result["pnls"]
     result.update(analysts=_analyst_report(tape), seconds=round(time.perf_counter() - started, 2))
     if progress:
         progress(1.0)
@@ -417,8 +423,7 @@ class RandomEntries(Trader):
 def audit(spec: BacktestSpec, tape: Tape, result: dict) -> dict:
     """Try to break the result: random entries, nudged parameters and the best trades removed. Ends in a verdict."""
     bars = max(result["bars"], 1)
-    closed = [t for t in result["trade_log"] if t["pnl"] != 0]
-    entries = sum(1 for t in result["trade_log"] if t["side"] == "buy")
+    entries = result["entries"]
     chance = entries / (bars * len(tape.keys))
     hold = int(result["exposure"] * bars / max(entries, 1))
     size = float(TRADERS[spec.strategy].defaults.get("size", 0.4))
@@ -435,7 +440,7 @@ def audit(spec: BacktestSpec, tape: Tape, result: dict) -> dict:
             v = round(v) if float(value).is_integer() and value > 2 else v
             nudged.append({"param": name, "value": v, "return": simulate(spec, tape, params={name: v})["return"]})
 
-    pnls = sorted((t["pnl"] for t in closed), reverse=True)
+    pnls = sorted(result["pnls"], reverse=True)
     cut = math.ceil(len(pnls) * 0.05)
     without_best = sum(pnls[cut:]) / spec.budget if pnls else 0.0
 

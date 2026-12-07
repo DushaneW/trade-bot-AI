@@ -137,6 +137,14 @@ def test_audit_rejects_a_loser_and_explains_why(tape):
     assert {n["param"] for n in verdict["sensitivity"]} == {"window", "entry_z", "exit_z"}
 
 
+def test_the_audit_counts_every_trade_not_just_the_logged_ones(tape):
+    result = simulate(spec("mean_reverter"), tape, params={"entry_z": 0.5, "exit_z": 0.1})
+    assert len(result["pnls"]) == result["closed_trades"]
+    assert result["entries"] + result["closed_trades"] >= result["trades"]
+    if result["trades"] <= 200:
+        assert result["entries"] == sum(1 for t in result["trade_log"] if t["pnl"] == 0)
+
+
 def test_audit_never_clears_a_strategy_for_real_money(tape):
     from quorum.backtest import audit
 
