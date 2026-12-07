@@ -297,8 +297,8 @@ class Engine:
         symbols = [s.strip() for s in data.get("symbols", []) if s.strip()]
         if not symbols:
             raise ConfigError("Add at least one symbol to watch")
-        secrets = {k: data[k].strip() for k in ("api_key", "secret", "password", "account_id")
-                   if data.get(k)}
+        secrets = {k: str(data[k]).strip() for k in ("api_key", "secret", "password", "account_id", "host", "port",
+                                                     "client_id") if data.get(k)}
         rec = {
             "id": new_id("acc"), "name": data.get("name") or data["venue"].title(),
             "market": market, "venue": data["venue"], "sandbox": bool(data.get("sandbox", True)),

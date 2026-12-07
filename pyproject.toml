@@ -31,6 +31,7 @@ dependencies = [
     "cryptography>=43",
     "numpy>=1.26",
     "anthropic>=2.14",
+    "ib_async>=2.0",
 ]
 
 [project.urls]

@@ -58,6 +58,8 @@ KEY_HELP = {
     "phemex": "Phemex → API Management → Create. Spot trading. Leave withdrawals off.",
     "bingx": "BingX → API Management → Create API. Read and Spot Trading. Not Withdraw.",
     "bitstamp": "Bitstamp → Settings → API Access → New key. Account balance and Buy/Sell orders. Not withdrawals.",
+    "ibkr": "Install IB Gateway (or TWS), log in, then Configure → Settings → API → Settings: tick Enable "
+            "ActiveX and Socket Clients and untick Read-Only API. Keep it running while Quorum trades.",
     "alpaca": "Alpaca dashboard → API Keys → Generate. Paper and live accounts have separate keys.",
     "oanda": "OANDA → Manage API Access → Generate token. Your account ID is shown on the account page.",
 }
@@ -189,6 +191,13 @@ class Onboarding:
                 fields.append({"name": "sandbox", "label": "This is a testnet key", "kind": "check",
                                "hint": "Testnet keys come from the exchange's separate test site."})
             return fields
+        if venue == "ibkr":
+            return [{"name": "host", "label": "Gateway address", "kind": "text", "value": "127.0.0.1"},
+                    {"name": "port", "label": "Port", "kind": "text", "value": "4002",
+                     "hint": "IB Gateway: 4002 paper, 4001 live. TWS: 7497 paper, 7496 live."},
+                    {"name": "client_id", "label": "Client ID", "kind": "text", "value": "7",
+                     "hint": "Any number no other program uses with this Gateway."},
+                    {"name": "sandbox", "label": "This is a paper trading account", "kind": "check", "value": True}]
         if market == "stocks":
             return [{"name": "api_key", "label": "API key ID", "kind": "text"},
                     {"name": "secret", "label": "Secret key", "kind": "secret"},
@@ -236,19 +245,25 @@ class Onboarding:
 
     async def _on_connect(self, value: dict) -> None:
         s = self.state
-        key = str(value.get("api_key", "")).strip()
-        if not key or not (value.get("secret") or value.get("account_id")):
-            raise ConfigError("Fill in every key field")
         name = VENUE_NAMES[s["venue"]]
         sandbox = bool(value.get("sandbox"))
-        self.lead.owner_says(f"Connecting {name}{' testnet' if sandbox else ''} with key …{key[-4:]}")
+        account = {"name": f"{name}{' testnet' if sandbox else ''}", "market": s["market"], "venue": s["venue"],
+                   "sandbox": sandbox, "symbols": SUGGESTED_MARKETS[s["market"]][:3]}
+        if s["venue"] == "ibkr":
+            host, port = str(value.get("host") or "127.0.0.1").strip(), str(value.get("port") or "").strip()
+            if not port.isdigit() or not str(value.get("client_id", "7")).strip().isdigit():
+                raise ConfigError("Port and client ID are numbers, like 4002 and 7")
+            self.lead.owner_says(f"Connecting {name}{' paper' if sandbox else ''} through {host}:{port}")
+            account.update(host=host, port=port, client_id=str(value.get("client_id") or "7").strip())
+        else:
+            key = str(value.get("api_key", "")).strip()
+            if not key or not (value.get("secret") or value.get("account_id")):
+                raise ConfigError("Fill in every key field")
+            self.lead.owner_says(f"Connecting {name}{' testnet' if sandbox else ''} with key …{key[-4:]}")
+            account.update(api_key=key, secret=str(value.get("secret", "")), password=str(value.get("password", "")),
+                           account_id=str(value.get("account_id", "")))
         try:
-            acc = await self.engine.add_account({
-                "name": f"{name}{' testnet' if sandbox else ''}", "market": s["market"], "venue": s["venue"],
-                "sandbox": sandbox, "api_key": key, "secret": str(value.get("secret", "")),
-                "password": str(value.get("password", "")), "account_id": str(value.get("account_id", "")),
-                "symbols": SUGGESTED_MARKETS[s["market"]][:3],
-            }, require_ok=True)
+            acc = await self.engine.add_account(account, require_ok=True)
         except ConfigError as exc:
             self.lead.notice(f"{name} did not accept the key: {exc}")
             self._ask("connect")

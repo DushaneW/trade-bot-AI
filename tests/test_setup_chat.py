@@ -229,3 +229,14 @@ async def test_asking_why_a_trader_is_losing_gets_its_post_mortem(lead, engine, 
     assert "Do not change the risk profile." in items[0]["text"]
     monkeypatch.setattr(engine, "postmortem", lambda bot_id: {"category": None})
     assert lead._review_answer("post-mortem")[0] == "No trader is in a losing stretch right now."
+
+
+async def test_setup_connects_interactive_brokers_through_the_gateway(lead):
+    await answer(lead, {"choice": "stocks"})
+    await answer(lead, {"choice": "ibkr"})
+    fields = {f["name"]: f.get("value") for f in open_prompt(lead)["prompt"]["fields"]}
+    assert fields == {"host": "127.0.0.1", "port": "4002", "client_id": "7", "sandbox": True}
+    with pytest.raises(ConfigError, match="numbers"):
+        await answer(lead, {"host": "127.0.0.1", "port": "gateway", "client_id": "7"})
+    await answer(lead, {"host": "127.0.0.1", "port": "4002", "client_id": "7", "sandbox": True})
+    assert open_prompt(lead)["step"] == "markets"

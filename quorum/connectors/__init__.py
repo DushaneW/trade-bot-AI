@@ -10,7 +10,7 @@ __all__ = ["Connector", "ExecResult", "KeyCheck", "StopState", "build", "VENUES"
 VENUES = {
     "crypto": ["binance", "bybit", "okx", "kraken", "coinbase", "kucoin", "bitget", "gate", "mexc",
                "binanceus", "bitvavo", "bitfinex", "cryptocom", "htx", "gemini", "phemex", "bingx", "bitstamp"],
-    "stocks": ["alpaca"],
+    "stocks": ["alpaca", "ibkr"],
     "forex": ["oanda"],
 }
 
@@ -18,7 +18,8 @@ VENUE_NAMES = {
     "binance": "Binance", "bybit": "Bybit", "okx": "OKX", "kraken": "Kraken", "coinbase": "Coinbase",
     "kucoin": "KuCoin", "bitget": "Bitget", "gate": "Gate.io", "mexc": "MEXC", "binanceus": "Binance US",
     "bitvavo": "Bitvavo", "bitfinex": "Bitfinex", "cryptocom": "Crypto.com", "htx": "HTX", "gemini": "Gemini",
-    "phemex": "Phemex", "bingx": "BingX", "bitstamp": "Bitstamp", "alpaca": "Alpaca", "oanda": "OANDA",
+    "phemex": "Phemex", "bingx": "BingX", "bitstamp": "Bitstamp", "alpaca": "Alpaca", "ibkr": "Interactive Brokers",
+    "oanda": "OANDA",
 }
 
 # Exchanges that need a passphrase alongside key and secret.
@@ -43,6 +44,10 @@ def build(account: dict, secrets: dict) -> Connector:
         from .crypto import CryptoConnector
         return CryptoConnector(venue, secrets.get("api_key", ""), secrets.get("secret", ""),
                                secrets.get("password", ""), sandbox, account.get("timeframe", "1m"))
+    if venue == "ibkr":
+        from .ibkr import IBKRConnector
+        return IBKRConnector(secrets.get("host") or "127.0.0.1", int(secrets.get("port") or 4002),
+                             int(secrets.get("client_id") or 7))
     if market == Market.STOCKS:
         from .stocks import AlpacaConnector
         return AlpacaConnector(secrets.get("api_key", ""), secrets.get("secret", ""), sandbox, tf)
