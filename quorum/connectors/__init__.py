@@ -35,22 +35,23 @@ SUGGESTED_MARKETS = {
 def build(account: dict, secrets: dict) -> Connector:
     venue = account["venue"]
     market = Market(account["market"])
-    sandbox = bool(account.get("sandbox", True))
     tf = account.get("timeframe", "5m")
     if venue not in VENUES[market.value]:
         raise ValueError(f"{venue} is not an exchange Quorum trades on")
+    if account.get("sandbox"):
+        raise ValueError("Testnet and practice accounts are no longer supported; connect a live account")
     if market == Market.CRYPTO:
         from .crypto import CryptoConnector
         return CryptoConnector(venue, secrets.get("api_key", ""), secrets.get("secret", ""),
-                               secrets.get("password", ""), sandbox, account.get("timeframe", "1m"))
+                               secrets.get("password", ""), account.get("timeframe", "1m"))
     if venue == "ibkr":
         from .ibkr import IBKRConnector
-        return IBKRConnector(secrets.get("host") or "127.0.0.1", int(secrets.get("port") or 4002),
+        return IBKRConnector(secrets.get("host") or "127.0.0.1", int(secrets.get("port") or 4001),
                              int(secrets.get("client_id") or 7))
     if market == Market.STOCKS:
         from .stocks import AlpacaConnector
-        return AlpacaConnector(secrets.get("api_key", ""), secrets.get("secret", ""), sandbox, tf)
+        return AlpacaConnector(secrets.get("api_key", ""), secrets.get("secret", ""), tf)
     if market == Market.FOREX:
         from .forex import OandaConnector
-        return OandaConnector(secrets.get("api_key", ""), secrets.get("account_id", ""), sandbox, tf)
+        return OandaConnector(secrets.get("api_key", ""), secrets.get("account_id", ""), tf)
     raise ValueError(f"Unsupported market: {market}")

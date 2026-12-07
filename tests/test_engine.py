@@ -197,18 +197,20 @@ async def test_overview_totals_add_up_across_traders(team):
     assert ov["totals"]["traders"] == 2
     assert ov["totals"]["budget"] == pytest.approx(sum(b["budget"] for b in traders))
     assert ov["totals"]["equity"] == pytest.approx(sum(b["equity"] for b in traders))
-    assert ov["totals"]["testnet"] is True  # the fake account counts as practice money
+    assert "testnet" not in ov["totals"]
     assert set(ov["markets"][f"{acc.id}:BTC/USDT"]) >= {"price", "direction", "risk_off", "voices", "regime"}
 
 
-async def test_an_account_on_the_old_simulator_is_skipped_with_its_traders(tmp_path, bus):
+async def test_old_simulator_and_testnet_accounts_are_skipped_with_their_traders(tmp_path, bus):
     from quorum.engine import Engine
     from quorum.security import Vault
     from quorum.storage import Store
 
     store = Store(tmp_path / "old.db")
-    store.save_account({"id": "acc_old", "name": "Simulator", "market": "crypto", "venue": "sim", "sandbox": True,
+    store.save_account({"id": "acc_old", "name": "Simulator", "market": "crypto", "venue": "sim", "sandbox": False,
                         "symbols": SYMBOLS, "created": 0})
+    store.save_account({"id": "acc_test", "name": "Binance testnet", "market": "crypto", "venue": "binance",
+                        "sandbox": True, "symbols": SYMBOLS, "created": 0})
     store.save_bot("bot_old", {"id": "bot_old", "name": "Rider", "strategy": "trend_rider", "account_id": "acc_old",
                                "symbols": SYMBOLS, "budget": 100})
     engine = Engine(store, Vault(tmp_path), bus)

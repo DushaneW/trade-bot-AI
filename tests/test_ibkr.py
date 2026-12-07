@@ -10,8 +10,9 @@ from quorum.models import Side
 
 
 class FakeIB:
-    def __init__(self, fill_price=101.5, fills=True):
+    def __init__(self, fill_price=101.5, fills=True, account="U1234567"):
         self.connected, self.orders, self.fill_price, self.fills = False, [], fill_price, fills
+        self.account = account
         self.next_id = 100
         self.cancelled = []
 
@@ -57,6 +58,9 @@ class FakeIB:
     def trades(self):
         return self.orders
 
+    def managedAccounts(self):  # noqa: N802
+        return [self.account]
+
     def positions(self):
         return [NS(contract=NS(symbol="AAPL"), position=12.0), NS(contract=NS(symbol="MSFT"), position=3.0)]
 
@@ -71,6 +75,11 @@ def conn(**kw):
 async def test_check_reports_available_cash_and_no_withdrawals():
     status = await conn().check()
     assert status.ok and status.can_trade and status.can_withdraw is False and status.balance_quote == 2500.5
+
+
+async def test_a_paper_account_is_refused():
+    status = await conn(account="DU1234567").check()
+    assert not status.ok and "paper account" in status.message
 
 
 async def test_check_explains_a_missing_gateway():

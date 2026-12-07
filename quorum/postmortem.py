@@ -126,7 +126,7 @@ def _verdict(category: str, evidence: list[str], regimes: list[str] | None = Non
                "invalidated_when": f"It shows a positive average in {regime_text} over 30 or more trades."}),
         "C": ("Execution costs too much",
               ["the signal", "the parameters"],
-              ["Compare limit orders with market orders on a testnet for this market."],
+              ["Compare limit orders with market orders on this market with a small budget."],
               {"rule": "Fills cost clearly more than the backtest assumes.",
                "context": "Decision price against fill price over the last 30 fills.",
                "invalidated_when": "Average slippage returns under the assumed cost."}),

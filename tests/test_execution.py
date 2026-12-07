@@ -44,7 +44,7 @@ class FlakyExchange:
 
 
 async def connector(exchange):
-    conn = CryptoConnector("binance", "k", "s", sandbox=False)
+    conn = CryptoConnector("binance", "k", "s")
     await conn.ex.close()
     conn.ex, conn._markets_loaded = exchange, True
     return conn

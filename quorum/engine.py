@@ -78,7 +78,7 @@ class AccountRuntime:
         r = self.record
         return {
             "id": r["id"], "name": r["name"], "market": r["market"], "venue": r["venue"],
-            "sandbox": r["sandbox"], "symbols": r["symbols"], "key_hint": r.get("key_hint", ""),
+            "symbols": r["symbols"], "key_hint": r.get("key_hint", ""),
             "status": None if not self.status else {
                 "ok": self.status.ok, "can_trade": self.status.can_trade,
                 "can_withdraw": self.status.can_withdraw, "message": self.status.message,
@@ -124,7 +124,7 @@ class BotRuntime:
 
     @property
     def mode(self) -> Mode:
-        return Mode.LIVE  # paper trading was removed; practise on a testnet account instead
+        return Mode.LIVE
 
     @property
     def size_mult(self) -> float:
@@ -186,7 +186,7 @@ class Engine:
         for rec in self.store.accounts():
             try:
                 await self._mount_account(rec)
-            except ValueError as exc:  # an account from an older version on a venue that is gone
+            except ValueError as exc:  # saved by an older version: the simulator or a testnet account
                 log.warning("Skipping account %s: %s", rec["id"], exc)
         for aid, data in self.store.reputations().items():
             self.council.reputation[aid] = Reputation.from_dict(data)
@@ -308,7 +308,7 @@ class Engine:
                                                      "client_id") if data.get(k)}
         rec = {
             "id": new_id("acc"), "name": data.get("name") or data["venue"].title(),
-            "market": market, "venue": data["venue"], "sandbox": bool(data.get("sandbox", True)),
+            "market": market, "venue": data["venue"], "sandbox": False,
             "secrets": self.vault.seal(secrets) if secrets else "",
             "symbols": symbols, "created": now_ms(),
         }
@@ -1004,8 +1004,6 @@ class Engine:
                 "budget": sum(t["budget"] for t in traders),
                 "equity": sum(t["equity"] for t in traders),
                 "traders": len(traders),
-                "testnet": any(a.record.get("sandbox") for a in self.accounts.values()
-                               if any(b.config["account_id"] == a.id for b in self.bots.values())),
                 "running": sum(1 for b in bots if b["enabled"] and not b["paused_reason"]),
             },
         }

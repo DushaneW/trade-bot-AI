@@ -64,20 +64,12 @@ def test_fees_in_a_third_token_or_missing_use_the_taker_rate():
     assert _fees({}, "BTC", "USDT", 50_000, 0.01) == pytest.approx((0.5, 0.0))
 
 
-def test_testnet_detection_needs_no_network():
-    from quorum.connectors.crypto import has_testnet
-
-    assert has_testnet("binance") and has_testnet("bybit") and has_testnet("okx")
-    for venue in ("kraken", "coinbase", "kucoin", "bitget", "mexc"):  # ccxt lists an empty test entry for these
-        assert not has_testnet(venue), venue
-    assert not has_testnet("not-an-exchange")
-
-
-def test_asking_for_a_testnet_that_does_not_exist_fails_instead_of_going_live():
+def test_testnet_and_practice_accounts_are_refused():
     from quorum.connectors.crypto import CryptoConnector
 
-    with pytest.raises(ValueError, match="no testnet"):
-        CryptoConnector("kraken", "key", "secret", sandbox=True)
+    for venue, market in (("binance", "crypto"), ("alpaca", "stocks"), ("oanda", "forex")):
+        with pytest.raises(ValueError, match="no longer supported"):
+            build({"venue": venue, "market": market, "sandbox": True}, {"api_key": "k", "secret": "s"})
     with pytest.raises(ValueError, match="Unknown exchange"):
         CryptoConnector("my-bank")
 
@@ -85,8 +77,8 @@ def test_asking_for_a_testnet_that_does_not_exist_fails_instead_of_going_live():
 async def test_keys_decide_whether_exchange_stops_are_possible():
     from quorum.connectors.crypto import CryptoConnector
 
-    public = CryptoConnector("binance", sandbox=False)
-    keyed = CryptoConnector("binance", "key", "secret", sandbox=False)
+    public = CryptoConnector("binance")
+    keyed = CryptoConnector("binance", "key", "secret")
     try:
         assert not public.supports_stops and keyed.supports_stops
     finally:
@@ -95,10 +87,10 @@ async def test_keys_decide_whether_exchange_stops_are_possible():
 
 
 async def test_brokers_build_without_touching_the_network():
-    alpaca = build({"venue": "alpaca", "market": "stocks", "sandbox": True}, {"api_key": "k", "secret": "s"})
-    oanda = build({"venue": "oanda", "market": "forex", "sandbox": True}, {"api_key": "t", "account_id": "1"})
+    alpaca = build({"venue": "alpaca", "market": "stocks"}, {"api_key": "k", "secret": "s"})
+    oanda = build({"venue": "oanda", "market": "forex"}, {"api_key": "t", "account_id": "1"})
     try:
-        assert "paper-api" in str(alpaca.trade.base_url) and "fxpractice" in str(oanda.http.base_url)
+        assert str(alpaca.trade.base_url).startswith("https://api.alpaca") and "fxtrade" in str(oanda.http.base_url)
         assert alpaca.supports_stops and oanda.supports_stops
         assert oanda.normalize_qty("EUR_USD", 1234.9) == 1234
     finally:
@@ -115,7 +107,7 @@ async def test_every_crypto_venue_builds_and_reports_stop_support():
     from quorum.connectors.crypto import CryptoConnector
 
     for venue in VENUES["crypto"]:
-        conn = CryptoConnector(venue, "key", "secret", password="pass", sandbox=False)
+        conn = CryptoConnector(venue, "key", "secret", password="pass")
         try:
             assert conn.supports_stops == (venue not in NO_EXCHANGE_STOPS), venue
         finally:
@@ -137,7 +129,7 @@ def fake_alpaca(status_after_cancel, filled="0"):
                                          "filled_qty": filled if cancelled else "0",
                                          "filled_avg_price": "101.0" if cancelled and filled != "0" else None})
     conn = AlpacaConnector("k", "s")
-    conn.trade = httpx.AsyncClient(base_url="https://paper-api.alpaca.markets", transport=httpx.MockTransport(handle))
+    conn.trade = httpx.AsyncClient(base_url="https://api.alpaca.markets", transport=httpx.MockTransport(handle))
     return conn, calls
 
 
@@ -163,9 +155,9 @@ async def test_oanda_books_the_commission_as_the_fee_not_the_financing():
         return httpx.Response(201, json={"orderFillTransaction": {
             "price": "1.08500", "units": "-1000", "commission": "-0.25", "financing": "-3.10",
             "guaranteedExecutionFee": "0"}})
-    conn = build({"venue": "oanda", "market": "forex", "sandbox": True}, {"api_key": "t", "account_id": "1"})
+    conn = build({"venue": "oanda", "market": "forex"}, {"api_key": "t", "account_id": "1"})
     await conn.http.aclose()
-    conn.http = httpx.AsyncClient(base_url="https://api-fxpractice.oanda.com", transport=httpx.MockTransport(handle))
+    conn.http = httpx.AsyncClient(base_url="https://api-fxtrade.oanda.com", transport=httpx.MockTransport(handle))
     result = await conn.market_order("EUR_USD", Side.SELL, 1000)
     assert (result.price, result.qty, result.fee) == (1.085, 1000.0, 0.25)
     await conn.close()

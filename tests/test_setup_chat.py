@@ -31,7 +31,7 @@ async def lead(engine):
 async def walk_to_budget(lead):
     await answer(lead, {"choice": "crypto"})
     await answer(lead, {"choice": "binance"})
-    await answer(lead, {"api_key": "k" * 20, "secret": "s", "sandbox": True})
+    await answer(lead, {"api_key": "k" * 20, "secret": "s"})
     await answer(lead, {"choices": SYMBOLS})
 
 
@@ -163,7 +163,7 @@ async def test_setup_refuses_answers_that_make_no_sense(lead):
     with pytest.raises(ConfigError):
         await answer(lead, {"choice": "my-bank"})
     await answer(lead, {"choice": "binance"})
-    await answer(lead, {"api_key": "k" * 20, "secret": "s", "sandbox": True})
+    await answer(lead, {"api_key": "k" * 20, "secret": "s"})
     with pytest.raises(ConfigError):
         await answer(lead, {"choices": []})
     await answer(lead, {"choices": SYMBOLS})
@@ -174,13 +174,13 @@ async def test_setup_refuses_answers_that_make_no_sense(lead):
         await answer(lead, {"choices": []})
 
 
-def test_the_testnet_box_only_appears_where_a_testnet_exists(lead):
-    fields = lambda venue: {f["name"] for f in lead.onboarding._key_fields("crypto", venue)}  # noqa: E731
-    assert "sandbox" in fields("binance")
-    assert "sandbox" not in fields("kraken")
-    assert "password" in fields("okx") and "password" not in fields("binance")
-    forex = {f["name"] for f in lead.onboarding._key_fields("forex", "oanda")}
-    assert forex == {"api_key", "account_id", "sandbox"}
+def test_setup_never_offers_a_testnet_or_practice_account(lead):
+    fields = lambda market, venue: {f["name"] for f in lead.onboarding._key_fields(market, venue)}  # noqa: E731
+    assert fields("crypto", "binance") == {"api_key", "secret"}
+    assert "password" in fields("crypto", "okx")
+    assert fields("stocks", "alpaca") == {"api_key", "secret"}
+    assert fields("forex", "oanda") == {"api_key", "account_id"}
+    assert "sandbox" not in fields("stocks", "ibkr")
 
 
 async def test_asking_what_is_held_lists_positions_and_their_stops(lead, engine):
@@ -255,10 +255,8 @@ async def test_setup_connects_interactive_brokers_through_the_gateway(lead):
     await answer(lead, {"choice": "stocks"})
     await answer(lead, {"choice": "ibkr"})
     fields = {f["name"]: f.get("value") for f in open_prompt(lead)["prompt"]["fields"]}
-    assert fields == {"host": "127.0.0.1", "port": "4002", "client_id": "7", "sandbox": True}
+    assert fields == {"host": "127.0.0.1", "port": "4001", "client_id": "7"}
     with pytest.raises(ConfigError, match="numbers"):
         await answer(lead, {"host": "127.0.0.1", "port": "gateway", "client_id": "7"})
-    with pytest.raises(ConfigError, match="live trading port"):
-        await answer(lead, {"host": "127.0.0.1", "port": "4001", "client_id": "7", "sandbox": True})
-    await answer(lead, {"host": "127.0.0.1", "port": "4002", "client_id": "7", "sandbox": True})
+    await answer(lead, {"host": "127.0.0.1", "port": "4001", "client_id": "7"})
     assert open_prompt(lead)["step"] == "markets"

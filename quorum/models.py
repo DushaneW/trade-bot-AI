@@ -20,7 +20,7 @@ class Side(str, Enum):
 
 
 class Mode(str, Enum):
-    LIVE = "live"          # every bot: real orders (on a testnet if the account is one)
+    LIVE = "live"          # every bot: real orders with real money
     BACKTEST = "backtest"  # replayed history only
 
 

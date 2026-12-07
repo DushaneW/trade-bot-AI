@@ -6,8 +6,10 @@ What changed for the people running Quorum. Newest first.
 
 ### Changed
 
-- No simulated market in the app any more: accounts connect only to real exchanges and brokers. An account
-  saved on the simulator by an older version is skipped at start, with its traders.
+- **Real money only.** No simulated market, no testnet and no paper or practice accounts: setup asks for live
+  keys, Alpaca and OANDA connect to their live APIs, and IBKR refuses a gateway logged in to a paper account. An
+  account saved on the simulator or a testnet by an older version is skipped at start, with its traders.
+- The backtest audit's best verdict is *cleared for a small trial* instead of *cleared for testnet*.
 
 ### New
 
@@ -67,8 +69,6 @@ What changed for the people running Quorum. Newest first.
 - The post-mortem now sees the market regime of short entries.
 - The Chair and Telegram describe a short position as a short.
 - The login lockout no longer says "try again in 0 minutes".
-- Kraken, Coinbase, KuCoin, Bitget and MEXC were treated as having a testnet, so setup offered a testnet checkbox
-  for them that led to a broken connection. The checkbox now only appears where a testnet exists.
 - The Chair's Claude prompt now mentions each analyst's accuracy per market mood, which it was already given.
 
 ### For contributors

@@ -526,15 +526,14 @@ function renderTabs() {
   const o = state.overview;
   const page = (location.hash.slice(2).split(/[/?]/)[0]) || "";
   const pageTab = PAGE_TITLES[page] ? `<div class="tab active"><b>${PAGE_TITLES[page]}</b></div>` : "";
-  const live = o?.totals.testnet ? "testnet" : "live";
   const sig = JSON.stringify([state.tabs.map((id) => id + nameOf(id)), state.viewing, page]);
   if (sig === tabsSig && $("#tabs .right")) {
-    const right = o ? councilControl(o, live) : "";
+    const right = o ? councilControl(o) : "";
     if (right !== lastRight) { $("#tabs .right").innerHTML = right; lastRight = right; }
     return;
   }
   tabsSig = sig;
-  lastRight = o ? councilControl(o, live) : "";
+  lastRight = o ? councilControl(o) : "";
   $("#tabs").innerHTML = `
     <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open the council list">${icon("menu", "")}</button>
     ${state.tabs.map((id) => `
@@ -579,7 +578,7 @@ $("#tabs").addEventListener("click", async (e) => {
   }
 });
 
-function councilControl(o, live) {
+function councilControl(o) {
   if (o.setup.step !== "done") return `<span class="mode-pill idle"><i></i>Setup in progress</span>`;
   if (o.halted) {
     return `<span class="mode-pill halted"><i></i>Kill switch on · no new orders</span>
@@ -589,7 +588,7 @@ function councilControl(o, live) {
     return `<span class="mode-pill idle"><i></i>Council stopped</span>
       <button class="ctl start" id="council" data-to="start"><i></i><span>Start</span></button>`;
   }
-  return `<span class="mode-pill${live === "live" ? " live" : ""}"><i></i>${live === "testnet" ? "Trading on testnet" : "Trading real money"} · ${o.totals.running} of ${o.bots.length} active</span>
+  return `<span class="mode-pill live"><i></i>Trading real money · ${o.totals.running} of ${o.bots.length} active</span>
     <button class="ctl stop" id="council" data-to="stop"><i></i><span>Stop</span></button>`;
 }
 $("#scrim").addEventListener("click", () => { $("#side").classList.remove("open"); $("#scrim").classList.remove("on"); });
@@ -1055,7 +1054,7 @@ const views = {
           <a class="btn primary" style="margin-left:auto" href="#/accounts/new">Connect account</a></div>
         <div class="list">${accs.map((a) => `
           <div class="list-row"><div><b>${esc(a.name)}</b> ${statusTag(a)}
-            <small>${esc(a.venue)} · ${esc(a.market)} · ${a.sandbox ? "testnet or practice account" : "real account"}${a.key_hint ? ` · key ${esc(a.key_hint)}` : ""}</small>
+            <small>${esc(a.venue)} · ${esc(a.market)} · real account${a.key_hint ? ` · key ${esc(a.key_hint)}` : ""}</small>
             <small>${esc(a.error || a.status?.message || "Checking…")}</small>
             <small>${a.symbols.map(esc).join(", ")}</small></div>
             <div style="display:flex;gap:8px"><button class="btn" data-check="${a.id}">Check</button><button class="btn danger" data-remove="${a.id}">Remove</button></div></div>`).join("")}</div></div>`;
@@ -1077,9 +1076,9 @@ const views = {
   connect(el) {
     const venues = state.catalog.venues;
     const H = {
-      crypto: { symbols: "BTC/USDT, ETH/USDT, SOL/USDT", key: "API key", secret: "API secret", extra: "Passphrase (OKX, KuCoin and Bitget only)", note: "Create a key that can trade but cannot withdraw. Tick testnet below to practise with the exchange's fake money first." },
-      stocks: { symbols: "AAPL, MSFT, SPY", key: "API key ID", secret: "Secret key", note: "Alpaca practice (paper) accounts are free and work like a testnet. Alpaca trading keys cannot withdraw money." },
-      forex: { symbols: "EUR_USD, GBP_USD, USD_JPY", key: "API token", account: "Account ID, e.g. 101-004-1234567-001", note: "OANDA practice accounts are free. The API cannot withdraw money." },
+      crypto: { symbols: "BTC/USDT, ETH/USDT, SOL/USDT", key: "API key", secret: "API secret", extra: "Passphrase (OKX, KuCoin and Bitget only)", note: "Create a key that can trade but cannot withdraw. Testnet keys are not accepted: Quorum trades real money only." },
+      stocks: { symbols: "AAPL, MSFT, SPY", key: "API key ID", secret: "Secret key", note: "Use keys from your live Alpaca account; paper keys are not accepted. Alpaca trading keys cannot withdraw money." },
+      forex: { symbols: "EUR_USD, GBP_USD, USD_JPY", key: "API token", account: "Account ID, e.g. 001-004-1234567-001", note: "Use a live OANDA account; practice accounts are not accepted. The API cannot withdraw money." },
     };
     let market = "crypto";
     const render = () => {
@@ -1096,7 +1095,6 @@ const views = {
           ${h.extra ? `<label class="field"><span>${h.extra}</span><input class="input" name="password" type="password" autocomplete="off"></label>` : ""}
           ${h.account ? `<label class="field"><span>${h.account}</span><input class="input" name="account_id" required></label>` : ""}
           <label class="field"><span>Markets to watch</span><input class="input" name="symbols" value="${h.symbols}" required><small>Comma separated, written the way the venue writes them.</small></label>
-          <label class="check"><input type="checkbox" name="sandbox" checked> This is a testnet or practice account</label>
           <div class="hint">${h.note}</div>
           <div><button class="btn primary" type="submit">Connect and check</button></div>
         </form></div>`;
@@ -1108,7 +1106,7 @@ const views = {
         try {
           const a = await api("/api/accounts", { method: "POST", body: {
             market, venue: f.get("venue"), name: f.get("name"), api_key: f.get("api_key") ?? "", secret: f.get("secret") ?? "",
-            password: f.get("password") ?? "", account_id: f.get("account_id") ?? "", sandbox: f.get("sandbox") === "on",
+            password: f.get("password") ?? "", account_id: f.get("account_id") ?? "",
             symbols: String(f.get("symbols")).split(",").map((s) => s.trim()).filter(Boolean) } });
           toast(a.status?.message ?? "Connected", !a.status?.ok);
           await refresh();
@@ -1128,7 +1126,7 @@ const views = {
       pick.strategy ??= list[0]?.key;
       const acc = account(pick.account);
       el.innerHTML = `<div class="page"><h1>New ${pick.role}</h1>
-        <p>${pick.role === "trader" ? "A trader gets its own budget and places real orders on the account you pick. Use a testnet account to practise." : "An analyst never trades. Its calls feed the council vote, weighted by how often it has been right."}</p>
+        <p>${pick.role === "trader" ? "A trader gets its own budget and places real orders with real money on the account you pick. Start with a budget you can afford to lose." : "An analyst never trades. Its calls feed the council vote, weighted by how often it has been right."}</p>
         <form class="form" id="nb">
           <div class="seg">${["trader", "analyst"].map((r) => `<button type="button" data-r="${r}" class="${r === pick.role ? "on" : ""}">${r === "trader" ? "Trader" : "Analyst"}</button>`).join("")}</div>
           <div class="picks">${list.map((s) => `<button type="button" class="pick${s.key === pick.strategy ? " on" : ""}" data-s="${s.key}">
@@ -1283,7 +1281,7 @@ const views = {
             ${r.trade_log.slice(-40).reverse().map((t) => `<div class="item"><span class="st ${t.pnl > 0 ? "ok" : t.pnl < 0 ? "fail" : "idle"}"></span><div style="min-width:0"><b>${t.side === "buy" ? "Buy" : "Sell"} ${esc(t.symbol)}</b> <span class="muted">at ${fmt.price(t.price)}</span><div class="sub"><span>${esc(t.reason)}</span></div></div><span class="${fmt.tone(t.pnl)}">${t.pnl ? fmt.signed(t.pnl) : ""}</span></div>`).join("") || `<div class="empty">No trades. The setup never triggered.</div>`}
           </div></div></div>
         </div>
-        <div class="hint" style="margin-top:12px">A backtest cannot see order-book depth, outages or funding costs, and a strategy tuned to look good on one stretch of history usually disappoints on the next. Treat this as a filter for bad ideas, not proof of a good one. Next step for anything promising: try it on a testnet account.</div>
+        <div class="hint" style="margin-top:12px">A backtest cannot see order-book depth, outages or funding costs, and a strategy tuned to look good on one stretch of history usually disappoints on the next. Treat this as a filter for bad ideas, not proof of a good one. Next step for anything promising: a small budget on a real account.</div>
         ${detail.bot_id ? "" : `<div style="margin-top:12px"><button class="btn" id="adopt">Hire this trader</button></div>`}`;
       $("#btCsv", el)?.addEventListener("click", (e) => {
         e.preventDefault();
@@ -1462,7 +1460,7 @@ function postmortemCard(p) {
 const VERDICT = {
   reject: ["Rejected", "bad", "Do not trade this."],
   rebuild: ["Needs work", "", "Not proven yet. Change it or test it on more history."],
-  testnet: ["Cleared for testnet", "ok", "Survived the attacks below. Next step: a testnet account, never straight to real money."],
+  trial: ["Cleared for a small trial", "ok", "Survived the attacks below. Next step: real money, but a small budget first."],
 };
 
 function auditCard(a) {

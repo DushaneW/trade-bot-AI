@@ -1,4 +1,4 @@
-"""US stocks and ETFs through Alpaca (paper and live accounts)."""
+"""US stocks and ETFs through Alpaca, live accounts."""
 from __future__ import annotations
 
 import asyncio
@@ -19,9 +19,9 @@ class AlpacaConnector(Connector):
     venue = "alpaca"
     supports_stops = True
 
-    def __init__(self, api_key: str, secret: str, sandbox: bool = True, timeframe: str = "5m") -> None:
+    def __init__(self, api_key: str, secret: str, timeframe: str = "5m") -> None:
         self.timeframe = timeframe
-        base = "https://paper-api.alpaca.markets" if sandbox else "https://api.alpaca.markets"
+        base = "https://api.alpaca.markets"
         headers = {"APCA-API-KEY-ID": api_key, "APCA-API-SECRET-KEY": secret}
         self.trade = httpx.AsyncClient(base_url=base, headers=headers, timeout=15)
         self.data = httpx.AsyncClient(base_url="https://data.alpaca.markets", headers=headers, timeout=15)

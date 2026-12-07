@@ -1,8 +1,8 @@
 """US stocks and ETFs through Interactive Brokers.
 
 IBKR has no web API for keys: Quorum talks to IB Gateway or Trader Workstation running on the same machine
-(or one it can reach), which holds the login. Paper accounts listen on port 4002 (Gateway) or 7497 (TWS),
-live accounts on 4001 or 7496. The API cannot move money out of the account.
+(or one it can reach), which holds the login. Live accounts listen on port 4001 (Gateway) or 7496 (TWS).
+Paper accounts are refused. The API cannot move money out of the account.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class IBKRConnector(Connector):
     poll_seconds = 15.0
     supports_stops = True
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 4002, client_id: int = 7, ib: IB | None = None) -> None:
+    def __init__(self, host: str = "127.0.0.1", port: int = 4001, client_id: int = 7, ib: IB | None = None) -> None:
         self.host, self.port, self.client_id = host, port, client_id
         self.ib = ib or IB()
         self._contracts: dict[str, Stock] = {}
@@ -59,6 +59,9 @@ class IBKRConnector(Connector):
         except (ConnectionError, OSError, asyncio.TimeoutError) as exc:
             return KeyCheck(False, False, None, f"Cannot reach IB Gateway or TWS at {self.host}:{self.port}: {exc}. "
                                                 "Start it, log in and enable the API in its settings.")
+        if any(a.startswith("D") for a in self.ib.managedAccounts()):  # IBKR paper account ids start with D
+            return KeyCheck(False, False, False, "This gateway is logged in to an IBKR paper account. Quorum trades "
+                                                 "live accounts only: log in with your live account.")
         cash = next((float(v.value) for v in summary if v.tag == "AvailableFunds" and v.currency == "USD"), None)
         return KeyCheck(True, True, False, "Connected to IBKR. The API cannot withdraw funds.", cash)
 

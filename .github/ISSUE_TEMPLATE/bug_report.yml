@@ -31,11 +31,6 @@ body:
       label: Exchange or broker
       options: [Binance, Bybit, OKX, Kraken, Coinbase, KuCoin, Bitget, Gate.io, MEXC, Alpaca, OANDA, Not related]
   - type: dropdown
-    id: testnet
-    attributes:
-      label: Testnet or real account
-      options: [Testnet or practice account, Real account, Not related]
-  - type: dropdown
     id: os
     attributes:
       label: How you run Quorum

@@ -1,4 +1,4 @@
-"""Forex through OANDA v20 (practice and live accounts)."""
+"""Forex through OANDA v20, live accounts."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -16,10 +16,10 @@ class OandaConnector(Connector):
     venue = "oanda"
     supports_stops = True
 
-    def __init__(self, token: str, account_id: str, sandbox: bool = True, timeframe: str = "5m") -> None:
+    def __init__(self, token: str, account_id: str, timeframe: str = "5m") -> None:
         self.timeframe = timeframe
         self.account_id = account_id
-        base = "https://api-fxpractice.oanda.com" if sandbox else "https://api-fxtrade.oanda.com"
+        base = "https://api-fxtrade.oanda.com"
         self.http = httpx.AsyncClient(base_url=base, timeout=15,
                                       headers={"Authorization": f"Bearer {token}"})
 

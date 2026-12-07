@@ -2,7 +2,7 @@
 
 market -> venue -> connect (API keys) -> markets -> budget -> team -> risk -> ready -> live
 
-Every trader places real orders. To practise, connect a testnet account.
+Every trader places real orders with real money; testnet and practice accounts are not accepted.
 Nothing analyses or trades until the owner presses Start at the end. Keys
 are submitted through a form card straight to the account store; they
 never appear in the chat history.
@@ -39,8 +39,6 @@ MARKET_OPTIONS = [
     {"value": "forex", "label": "Forex", "hint": "Currency pairs through OANDA"},
 ]
 
-IBKR_LIVE_PORTS = {4001, 7496}  # IB Gateway and TWS defaults for live accounts
-
 KEY_HELP = {
     "binance": "Binance → Profile → API Management → Create API. Enable Spot trading only. Leave withdrawals off.",
     "bybit": "Bybit → Profile → API → Create New Key → System-generated. Grant Spot trading. Leave withdrawals off.",
@@ -62,7 +60,7 @@ KEY_HELP = {
     "bitstamp": "Bitstamp → Settings → API Access → New key. Account balance and Buy/Sell orders. Not withdrawals.",
     "ibkr": "Install IB Gateway (or TWS), log in, then Configure → Settings → API → Settings: tick Enable "
             "ActiveX and Socket Clients and untick Read-Only API. Keep it running while Quorum trades.",
-    "alpaca": "Alpaca dashboard → API Keys → Generate. Paper and live accounts have separate keys.",
+    "alpaca": "Alpaca dashboard, live account → API Keys → Generate. Keys from a paper account will not work.",
     "oanda": "OANDA → Manage API Access → Generate token. Your account ID is shown on the account page.",
 }
 
@@ -149,11 +147,10 @@ class Onboarding:
             acc = self.engine.accounts[s["account_id"]]
             balance = acc.status.balance_quote if acc.status else None
             default = round(min(100.0, balance), 2) if balance else 100.0
-            where = "testnet funds" if acc.record.get("sandbox") else "real money from your account"
             free = f"Free on the account: {balance:,.2f}. " if balance is not None else ""
             hint = f"{free}At least {self._floor():g}. Whatever you don't give the team stays untouched."
-            self.lead.prompt("budget", f"How much should the team work with? "
-                                       f"The traders place real orders with {where}.",
+            self.lead.prompt("budget", "How much should the team work with? "
+                                       "The traders place real orders with real money from your account.",
                              {"type": "form", "submit": "Continue", "fields": [
                                  {"name": "budget", "label": "Budget for the team", "kind": "number", "value": default,
                                   "hint": hint},
@@ -182,32 +179,23 @@ class Onboarding:
                               "options": [{"value": "start", "label": "Start the council", "primary": True}]})
 
     def _key_fields(self, market: str, venue: str) -> list[dict]:
-        from .connectors.crypto import has_testnet
-
         if market == "crypto":
             fields = [{"name": "api_key", "label": "API key", "kind": "text"},
                       {"name": "secret", "label": "API secret", "kind": "secret"}]
             if venue in NEEDS_PASSPHRASE:
                 fields.append({"name": "password", "label": "API passphrase", "kind": "secret"})
-            if has_testnet(venue):
-                fields.append({"name": "sandbox", "label": "This is a testnet key", "kind": "check",
-                               "hint": "Testnet keys come from the exchange's separate test site."})
             return fields
         if venue == "ibkr":
             return [{"name": "host", "label": "Gateway address", "kind": "text", "value": "127.0.0.1"},
-                    {"name": "port", "label": "Port", "kind": "text", "value": "4002",
-                     "hint": "IB Gateway: 4002 paper, 4001 live. TWS: 7497 paper, 7496 live."},
+                    {"name": "port", "label": "Port", "kind": "text", "value": "4001",
+                     "hint": "IB Gateway 4001, TWS 7496. Log in with your live account, not paper."},
                     {"name": "client_id", "label": "Client ID", "kind": "text", "value": "7",
-                     "hint": "Any number no other program uses with this Gateway."},
-                    {"name": "sandbox", "label": "This is a paper trading account", "kind": "check", "value": True}]
+                     "hint": "Any number no other program uses with this Gateway."}]
         if market == "stocks":
             return [{"name": "api_key", "label": "API key ID", "kind": "text"},
-                    {"name": "secret", "label": "Secret key", "kind": "secret"},
-                    {"name": "sandbox", "label": "This key is for an Alpaca practice (paper) account", "kind": "check",
-                     "value": True}]
+                    {"name": "secret", "label": "Secret key", "kind": "secret"}]
         return [{"name": "api_key", "label": "API token", "kind": "secret"},
-                {"name": "account_id", "label": "Account ID", "kind": "text", "placeholder": "101-004-1234567-001"},
-                {"name": "sandbox", "label": "This is a practice account", "kind": "check", "value": True}]
+                {"name": "account_id", "label": "Account ID", "kind": "text", "placeholder": "001-004-1234567-001"}]
 
     def _available(self, acc) -> list[str]:
         suggested = SUGGESTED_MARKETS[acc.record["market"]]
@@ -248,23 +236,19 @@ class Onboarding:
     async def _on_connect(self, value: dict) -> None:
         s = self.state
         name = VENUE_NAMES[s["venue"]]
-        sandbox = bool(value.get("sandbox"))
-        account = {"name": f"{name}{' testnet' if sandbox else ''}", "market": s["market"], "venue": s["venue"],
-                   "sandbox": sandbox, "symbols": SUGGESTED_MARKETS[s["market"]][:3]}
+        account = {"name": name, "market": s["market"], "venue": s["venue"],
+                   "symbols": SUGGESTED_MARKETS[s["market"]][:3]}
         if s["venue"] == "ibkr":
             host, port = str(value.get("host") or "127.0.0.1").strip(), str(value.get("port") or "").strip()
             if not port.isdigit() or not str(value.get("client_id", "7")).strip().isdigit():
-                raise ConfigError("Port and client ID are numbers, like 4002 and 7")
-            if sandbox and int(port) in IBKR_LIVE_PORTS:
-                raise ConfigError(f"Port {port} is the live trading port. Paper trading listens on 4002 "
-                                  "(IB Gateway) or 7497 (TWS); untick paper to trade live")
-            self.lead.owner_says(f"Connecting {name}{' paper' if sandbox else ''} through {host}:{port}")
+                raise ConfigError("Port and client ID are numbers, like 4001 and 7")
+            self.lead.owner_says(f"Connecting {name} through {host}:{port}")
             account.update(host=host, port=port, client_id=str(value.get("client_id") or "7").strip())
         else:
             key = str(value.get("api_key", "")).strip()
             if not key or not (value.get("secret") or value.get("account_id")):
                 raise ConfigError("Fill in every key field")
-            self.lead.owner_says(f"Connecting {name}{' testnet' if sandbox else ''} with key …{key[-4:]}")
+            self.lead.owner_says(f"Connecting {name} with key …{key[-4:]}")
             account.update(api_key=key, secret=str(value.get("secret", "")), password=str(value.get("password", "")),
                            account_id=str(value.get("account_id", "")))
         try:

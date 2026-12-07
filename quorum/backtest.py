@@ -452,8 +452,8 @@ def audit(spec: BacktestSpec, tape: Tape, result: dict) -> dict:
         reasons.append("loses money after costs")
     if p_value > 0.10:
         reasons.append(f"random entries with the same risk rules did as well in {p_value:.0%} of runs")
-    verdict = "reject" if reasons else "testnet"
-    if verdict == "testnet":
+    verdict = "reject" if reasons else "trial"
+    if verdict == "trial":
         worst = min((n["return"] for n in nudged), default=result["return"])
         if worst <= 0 < result["return"]:
             reasons.append("a 15% change in one parameter turns it into a loss")

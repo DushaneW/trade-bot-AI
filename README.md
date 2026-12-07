@@ -154,9 +154,8 @@ The first time you open Quorum there are no accounts and no bots. The Chair gree
 After that, type `start` or `stop` to the Chair or use the button at the top. Stopping asks whether to keep
 your positions (their stop losses keep working) or close everything.
 
-> **Want to practise first?** Use a testnet key. For Binance, sign in at `testnet.binance.vision` with GitHub
-> and generate one. The exchange gives you fake money and everything else works exactly like the real thing.
-> Tick *This is a testnet key* when you paste it.
+> **Real money only.** Quorum has no paper mode, no simulator and no testnet or practice accounts: every order
+> is real. To find out how a trader behaves before it trades, run a backtest, then start with a small budget.
 
 <br>
 
@@ -314,7 +313,7 @@ And a few rules that can't be switched off:
 - Nothing runs before you press Start.
 - The team only ever uses the budget you gave it. The rest of your balance is never touched.
 - Keys that the exchange says can withdraw money are refused.
-- If you mark a key as testnet and the exchange has no testnet, Quorum refuses instead of quietly using your real account.
+- Testnet, paper and practice accounts are refused, including an IBKR gateway logged in to a paper account.
 - Orders below the exchange minimum are raised to the minimum when the trader can afford it, and skipped when it can't.
 - When an exchange takes its fee in the coin you bought, Quorum books the smaller amount you really hold, so selling never fails for want of a few satoshis.
 
@@ -331,8 +330,8 @@ It tries hard to be honest. Decisions use a candle's close and fill at the next 
 peek ahead. Every trade pays fees and slippage. Stops are checked against the candle's low. And you always
 see the result next to simply buying and holding, which is the number most strategies quietly lose to.
 
-A good backtest means "this idea isn't obviously broken". Try anything promising on a testnet account before
-giving it real money.
+A good backtest means "this idea isn't obviously broken". Give anything promising a small budget first and
+raise it only once the live results agree.
 
 Fills pay half the spread plus the square-root law of market impact (volatility times the square root of the
 order over the candle's volume), so a big order in a thin market costs what it would really cost.
@@ -340,7 +339,8 @@ order over the candle's volume), so a big order in a thin market costs what it w
 ### The audit
 
 Every backtest then tries to break its own result and ends with a verdict: **rejected**, **needs work** or
-**cleared for testnet**. Nothing is ever cleared for real money on a backtest alone.
+**cleared for a small trial**, which means a small budget, not the full one. A backtest alone never clears a
+strategy for the full budget.
 
 - **Random entries.** The same risk rules, but entries by coin flip at the same rate and holding time, 40 times.
   If chance does as well more than 10% of the time, the strategy is rejected. On a rising market random longs
@@ -455,11 +455,13 @@ listen on the network without a password.
 
 ## Where you can trade
 
-| | Exchanges and brokers | Practice accounts |
-| --- | --- | --- |
-| **Crypto** | Binance, Binance US, Bybit, OKX, Kraken, Coinbase, KuCoin, Bitget, Gate.io, MEXC, Bitvavo, Bitfinex, Crypto.com, HTX, Gemini, Phemex, BingX and Bitstamp via [ccxt](https://github.com/ccxt/ccxt) | Testnet where the exchange has one |
-| **US stocks** | Alpaca, Interactive Brokers | Free practice accounts (IBKR: paper trading account) |
-| **Forex** | OANDA | Free practice accounts |
+| | Exchanges and brokers |
+| --- | --- |
+| **Crypto** | Binance, Binance US, Bybit, OKX, Kraken, Coinbase, KuCoin, Bitget, Gate.io, MEXC, Bitvavo, Bitfinex, Crypto.com, HTX, Gemini, Phemex, BingX and Bitstamp via [ccxt](https://github.com/ccxt/ccxt) |
+| **US stocks** | Alpaca, Interactive Brokers |
+| **Forex** | OANDA |
+
+Live accounts only.
 
 Backup stops on the exchange work everywhere except Bitstamp, Crypto.com, Gemini and BingX, where ccxt cannot
 place stop orders; there the trader's own stop loss does the job while Quorum runs. Exchanges that trade against euros or dollars (Bitvavo, Gemini,
@@ -468,8 +470,8 @@ exchange to list a perpetual future for the pair; where it doesn't, Carry and Cr
 
 **Interactive Brokers** has no API keys: Quorum talks to IB Gateway (or Trader Workstation) running on your
 computer, which holds your login. Install it, log in, and under Configure, Settings, API, Settings tick *Enable
-ActiveX and Socket Clients* and untick *Read-Only API*. Paper accounts use port 4002 (Gateway) or 7497 (TWS),
-live ones 4001 or 7496; setup refuses a paper account on a live port. Orders are whole shares, so a trader needs a
+ActiveX and Socket Clients* and untick *Read-Only API*. Live accounts use port 4001 (Gateway) or 7496 (TWS).
+A gateway logged in to a paper account is refused. Orders are whole shares, so a trader needs a
 budget of at least one share of what it trades. A market order that has not filled after 20 seconds (outside
 market hours, say) is cancelled, and only what filled is booked.
 
@@ -550,8 +552,7 @@ New exchange? Implement the methods in `quorum/connectors/base.py`.
 <br>
 I can't promise that, and neither can anyone else. Quorum gives you clear rules, an explanation for every trade
 and an honest way to measure how it's really doing. Plenty of strategies lose to just holding when the market
-rises hard, and the backtest page shows you that plainly. Start on a testnet, then small, with money you can
-afford to lose.
+rises hard, and the backtest page shows you that plainly. Start small, with money you can afford to lose.
 </details>
 
 <details>
@@ -581,7 +582,7 @@ question, and to Telegram or Discord if you connect them. There's no tracking.
 ## Please read this
 
 Quorum is a tool, not financial advice. Trading is risky, automated trading can lose money faster than you
-would by hand, and past results (testnet, backtested or real) don't tell you what happens next. You're
+would by hand, and past results (backtested or real) don't tell you what happens next. You're
 responsible for your accounts, your keys and every order they place.
 
 <br>

@@ -150,7 +150,7 @@ def test_audit_never_clears_a_strategy_for_real_money(tape):
 
     for strategy in ("breakout", "trend_rider", "council"):
         result = simulate(spec(strategy), tape)
-        assert audit(spec(strategy), tape, result)["verdict"] in {"reject", "rebuild", "testnet"}
+        assert audit(spec(strategy), tape, result)["verdict"] in {"reject", "rebuild", "trial"}
 
 
 def test_walk_forward_leaves_an_embargo_before_each_test(history):

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import re
 
-import ccxt as ccxt_sync
 import ccxt.async_support as ccxt
 
 from ..models import Candle, Market, Side
@@ -23,20 +22,12 @@ def _reason(exc: Exception) -> str:
     return match.group(1) if match else text.split(" ", 1)[-1][:200]
 
 
-def has_testnet(venue: str) -> bool:
-    try:
-        # ccxt lists a "test" entry for every exchange, empty for those without a testnet.
-        return bool(getattr(ccxt_sync, venue)().urls.get("test"))  # sync class: no network session is opened
-    except Exception:
-        return False
-
-
 class CryptoConnector(Connector):
     market = Market.CRYPTO
     poll_seconds = 5.0
 
     def __init__(self, venue: str, api_key: str = "", secret: str = "",
-                 password: str = "", sandbox: bool = True, timeframe: str = "1m") -> None:
+                 password: str = "", timeframe: str = "1m") -> None:
         if venue not in ccxt.exchanges:
             raise ValueError(f"Unknown exchange: {venue}")
         self.venue = venue
@@ -46,12 +37,6 @@ class CryptoConnector(Connector):
         if password:
             cfg["password"] = password
         self.ex = getattr(ccxt, venue)(cfg)
-        self.sandbox = sandbox
-        if sandbox:
-            if not has_testnet(venue):
-                # Never fall back to live silently: the owner asked for a testnet.
-                raise ValueError(f"{venue.title()} has no testnet. Untick testnet to use a live account.")
-            self.ex.set_sandbox_mode(True)
         self._markets_loaded = False
 
     async def _markets(self) -> None:
