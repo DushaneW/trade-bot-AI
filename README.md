@@ -468,8 +468,10 @@ exchange to list a perpetual future for the pair; where it doesn't, Carry and Cr
 
 **Interactive Brokers** has no API keys: Quorum talks to IB Gateway (or Trader Workstation) running on your
 computer, which holds your login. Install it, log in, and under Configure, Settings, API, Settings tick *Enable
-ActiveX and Socket Clients* and untick *Read-Only API*. Paper accounts use port 4002 (Gateway) or 7497 (TWS).
-Orders are whole shares, so a trader needs a budget of at least one share of what it trades.
+ActiveX and Socket Clients* and untick *Read-Only API*. Paper accounts use port 4002 (Gateway) or 7497 (TWS),
+live ones 4001 or 7496; setup refuses a paper account on a live port. Orders are whole shares, so a trader needs a
+budget of at least one share of what it trades. A market order that has not filled after 20 seconds (outside
+market hours, say) is cancelled, and only what filled is booked.
 
 **What about XTB?** XTB switched off its API (xAPI) on 14 March 2025, so no bot can place orders there any more.
 If XTB brings it back, it will be added. For stocks from Europe, Interactive Brokers is the closest alternative
