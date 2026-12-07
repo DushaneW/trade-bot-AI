@@ -28,11 +28,11 @@ def test_adding_to_a_position_averages_the_price():
     assert led.position(KEY).avg_price == pytest.approx(150)
 
 
-def test_selling_realises_the_result_net_of_the_exit_fee():
+def test_selling_realises_the_result_net_of_both_fees():
     led = Ledger(1000.0)
     led.apply(fill(Side.BUY, 2, 100, fee=0.2))
     pnl = led.apply(fill(Side.SELL, 2, 110, fee=0.22))
-    assert pnl == pytest.approx(2 * 10 - 0.22)
+    assert pnl == pytest.approx(2 * 10 - 0.2 - 0.22)
     assert not led.position(KEY).is_open
     assert led.trades == 1 and led.wins == 1
     assert led.cash == pytest.approx(1000 - 200 - 0.2 + 220 - 0.22)
@@ -90,3 +90,18 @@ def test_closed_positions_are_not_saved_or_shown():
     assert led.to_state()["positions"] == {}
     assert led.snapshot({})["positions"] == {}
     assert not Position().is_open
+
+
+def test_a_partial_sale_carries_its_share_of_the_entry_fee():
+    led = Ledger(1000.0)
+    led.apply(fill(Side.BUY, 4, 100, fee=0.4))
+    assert led.apply(fill(Side.SELL, 1, 100)) == pytest.approx(-0.1)
+    assert led.apply(fill(Side.SELL, 3, 100)) == pytest.approx(-0.3)
+    assert led.realized == pytest.approx(led.cash - 1000)
+
+
+def test_entry_fees_survive_a_save():
+    led = Ledger(1000.0)
+    led.apply(fill(Side.BUY, 1, 100, fee=0.1))
+    again = Ledger.from_state(led.to_state())
+    assert again.apply(fill(Side.SELL, 1, 100)) == pytest.approx(-0.1)

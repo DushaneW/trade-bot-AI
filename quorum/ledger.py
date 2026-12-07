@@ -22,6 +22,7 @@ class Position:
     stop_id: str = ""         # backup stop resting on the exchange, if any
     stop_price: float = 0.0
     stop_qty: float = 0.0     # size the backup stop covers; replaced when the position changes
+    entry_fees: float = 0.0   # fees paid opening what is still held, charged to the trade when it closes
 
     @property
     def is_open(self) -> bool:
@@ -69,13 +70,16 @@ class Ledger:
             pos.avg_price = (pos.avg_price * abs(pos.qty) + fill.price * abs(signed)) / abs(new_qty)
             pos.qty = new_qty
             pos.peak_price = fill.price if pos.peak_price == 0 else pos.peak_price
+            pos.entry_fees += fill.fee
         else:
             closing = min(abs(signed), abs(pos.qty))
             direction = 1 if pos.qty > 0 else -1
-            realized = closing * (fill.price - pos.avg_price) * direction - fill.fee
+            entry_fee = pos.entry_fees * closing / abs(pos.qty)
+            realized = closing * (fill.price - pos.avg_price) * direction - fill.fee - entry_fee
+            pos.entry_fees -= entry_fee
             pos.qty += signed
             if abs(pos.qty) < 1e-12:
-                pos.qty, pos.avg_price, pos.peak_price = 0.0, 0.0, 0.0
+                pos.qty, pos.avg_price, pos.peak_price, pos.entry_fees = 0.0, 0.0, 0.0, 0.0
             elif (pos.qty > 0) != (direction > 0):  # flipped through zero
                 pos.avg_price = fill.price
                 pos.peak_price = fill.price
@@ -89,7 +93,7 @@ class Ledger:
         return {
             "budget": self.budget, "cash": self.cash, "realized": self.realized, "fees": self.fees,
             "trades": self.trades, "wins": self.wins, "recent": self.recent,
-            "positions": {k: [p.qty, p.avg_price, p.peak_price, p.stop_id, p.stop_price, p.stop_qty]
+            "positions": {k: [p.qty, p.avg_price, p.peak_price, p.stop_id, p.stop_price, p.stop_qty, p.entry_fees]
                           for k, p in self.positions.items() if p.is_open},
         }
 
