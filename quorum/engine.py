@@ -352,6 +352,10 @@ class Engine:
                 cfg.pop("mode")
                 self.last_said[bot.id] = {"ts": now_ms(), "text": PAPER_REMOVED, "topic": "bot"}
             bot.ledger = Ledger.from_state(state) if state else Ledger(float(cfg["budget"]))
+            # Where today and this week started, so a restart does not hand out a fresh loss allowance.
+            periods = cfg.get("periods") or {}
+            bot.day, bot.day_start = periods.get("day", ""), float(periods.get("day_start", 0.0))
+            bot.week, bot.week_start = periods.get("week", ""), float(periods.get("week_start", 0.0))
         self.bots[bot.id] = bot
         return bot
 
@@ -665,6 +669,8 @@ class Engine:
             bot.week, bot.week_start = week, equity
             if bot.paused_kind == "weekly":
                 bot.paused_reason = bot.paused_kind = None
+        bot.config["periods"] = {"day": bot.day, "day_start": bot.day_start,
+                                 "week": bot.week, "week_start": bot.week_start}
         if bot.paused_reason:
             return
         breach = self.risk.check_bot(bot.ledger, bot.limits, equity, bot.day_start, bot.week_start)

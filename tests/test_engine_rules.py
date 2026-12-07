@@ -48,6 +48,18 @@ async def test_a_daily_pause_lifts_on_the_next_day(team):
     assert bot.paused_reason is None and bot.day != "2000-01-01"
 
 
+async def test_a_restart_keeps_where_the_day_and_the_week_started(team):
+    engine, acc = team
+    bot = trader(engine)
+    await engine._tick_trader(bot, {}, 0)
+    bot.day_start, bot.week_start = 250.0, 260.0  # equity was higher earlier today and this week
+    await engine._tick_trader(bot, {}, 0)
+    engine._save_bot(bot)
+    saved = next(c for c in engine.store.bots() if c["id"] == bot.id)
+    again = engine._mount_bot(saved)
+    assert (again.day, again.day_start, again.week_start) == (bot.day, 250.0, 260.0)
+
+
 async def test_stop_losses_still_work_while_the_council_is_stopped(team):
     engine, acc = team
     bot, key = await hold(engine, acc)
