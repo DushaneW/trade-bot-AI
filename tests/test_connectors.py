@@ -156,3 +156,16 @@ async def test_an_alpaca_order_partly_filled_books_only_what_filled(monkeypatch)
     result = await conn.market_order("AAPL", Side.BUY, 3)
     assert (result.price, result.qty) == (101.0, 1.5)
     await conn.close()
+
+
+async def test_oanda_books_the_commission_as_the_fee_not_the_financing():
+    def handle(request):
+        return httpx.Response(201, json={"orderFillTransaction": {
+            "price": "1.08500", "units": "-1000", "commission": "-0.25", "financing": "-3.10",
+            "guaranteedExecutionFee": "0"}})
+    conn = build({"venue": "oanda", "market": "forex", "sandbox": True}, {"api_key": "t", "account_id": "1"})
+    await conn.http.aclose()
+    conn.http = httpx.AsyncClient(base_url="https://api-fxpractice.oanda.com", transport=httpx.MockTransport(handle))
+    result = await conn.market_order("EUR_USD", Side.SELL, 1000)
+    assert (result.price, result.qty, result.fee) == (1.085, 1000.0, 0.25)
+    await conn.close()

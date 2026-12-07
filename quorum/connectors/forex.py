@@ -59,7 +59,7 @@ class OandaConnector(Connector):
         if not fill:
             reason = r.json().get("orderCancelTransaction", {}).get("reason", "unknown")
             raise RuntimeError(f"OANDA did not fill the order: {reason}")
-        return ExecResult(float(fill["price"]), abs(float(fill["units"])), abs(float(fill.get("financing", 0))))
+        return ExecResult(float(fill["price"]), abs(float(fill["units"])), _fee(fill))
 
     async def place_stop(self, symbol: str, side: Side, qty: float, trigger: float) -> str:
         units = int(qty) if side == Side.BUY else -int(qty)
@@ -84,8 +84,7 @@ class OandaConnector(Connector):
         if o["state"] == "FILLED" and o.get("fillingTransactionID"):
             t = (await self.http.get(f"/v3/accounts/{self.account_id}/transactions/{o['fillingTransactionID']}")).json()
             tx = t.get("transaction", {})
-            return StopState("filled", float(tx.get("price") or 0), abs(float(tx.get("units") or 0)),
-                             abs(float(tx.get("financing") or 0)))
+            return StopState("filled", float(tx.get("price") or 0), abs(float(tx.get("units") or 0)), _fee(tx))
         return StopState("gone")
 
     async def cancel_stop(self, symbol: str, order_id: str) -> StopState:
@@ -96,3 +95,8 @@ class OandaConnector(Connector):
 
     async def close(self) -> None:
         await self.http.aclose()
+
+
+def _fee(fill: dict) -> float:
+    """What a fill cost beyond its price. The spread is already in the price; financing is not a trading fee."""
+    return abs(float(fill.get("commission") or 0)) + abs(float(fill.get("guaranteedExecutionFee") or 0))
