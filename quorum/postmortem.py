@@ -34,7 +34,7 @@ def closed_trades(fills: list[dict]) -> list[dict]:
             entry = entries.get(key, {})
             trades.append({"ts": f["ts"], "key": key, "pnl": f["pnl"], "regime": entry.get("regime"),
                            "shift": entry.get("shift"), "reason": f["reason"]})
-        elif f["side"] == "buy":
+        else:  # opened or added to, long or short
             entries[key] = f
     return trades
 

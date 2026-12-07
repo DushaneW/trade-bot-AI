@@ -30,6 +30,13 @@ def test_closed_trades_know_their_entry_regime():
     assert [(x["pnl"], x["regime"]) for x in t] == [(1.0, "trend"), (-2.0, "shock")]
 
 
+def test_short_trades_know_their_entry_regime_too():
+    fills = [{"ts": 1, "instrument_key": "acc:EUR_USD", "side": "buy", "pnl": -0.4, "reason": "out"},
+             {"ts": 0, "instrument_key": "acc:EUR_USD", "side": "sell", "pnl": 0.0, "reason": "in",
+              "regime": "trend", "shift": 0.1}]
+    assert closed_trades(fills)[0]["regime"] == "trend"
+
+
 def test_the_stretch_starts_at_the_last_high():
     assert losing_stretch([5, -1, 3, -2, -2]) == [-2, -2]
     assert losing_stretch([1, 2, 3]) == []
