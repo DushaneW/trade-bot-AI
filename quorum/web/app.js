@@ -859,7 +859,7 @@ const views = {
       const f = trader
         ? [["Equity", fmt.money(b.equity)], ["Return", `<span class="${fmt.tone(b.pnl)}">${fmt.pct(b.pnl_pct)}</span>`],
            ["Win rate", b.win_rate == null ? "n/a" : `${Math.round(b.win_rate * 100)}%`], ["Budget", fmt.money(b.budget)],
-           ["Fees paid", fmt.money(b.fees)]]
+           ["Fees paid", fmt.money(b.fees)], ["Form", `<span title="Entry size from its last closed trades" class="${b.form > 1 ? "up" : b.form < 1 ? "down" : ""}">${b.form.toFixed(2)}×</span>`]]
         : [["Right", `${Math.round(b.reputation.accuracy * 100)}%`], ["Vote weight", `${b.reputation.weight.toFixed(2)}×`],
            ["Scored calls", b.reputation.calls], ["Watching", `${b.symbols.length} markets`]];
       $("#figs", el).innerHTML = f.map(([k, v]) => `<div class="fig"><small>${k}</small><b>${v}</b></div>`).join("");
@@ -979,7 +979,7 @@ const views = {
   },
 
   markets(el) {
-    el.innerHTML = `<div class="page"><h1>Markets</h1><p>Every market a bot watches, with the council's reputation-weighted vote. The bar leans toward the side the analysts favour.</p><div class="list" id="mk"></div></div>`;
+    el.innerHTML = `<div class="page"><h1>Markets</h1><p>Every market a bot watches, with the council's vote. Each market also has a learned model that works out how to combine the analysts; it gets a say only once its own calls have proven right there.</p><div class="list" id="mk"></div></div>`;
     let busy = false;
     const update = async () => {
       if (busy) return;
@@ -991,7 +991,8 @@ const views = {
       $("#mk", el).innerHTML = keys.length ? keys.map((k, i) => {
         const m = ms[k], d = Math.max(-1, Math.min(1, m.direction));
         return `<div class="list-row market-row"><div><b>${esc(sym(k))}</b> <span class="num">${fmt.price(m.price)}</span>
-            <small>${esc(account(k.split(":")[0])?.name ?? "")} · ${m.voices} analysts · vote ${fmt.dir(d)}${m.risk_off > 0.3 ? ` · risk warnings ${Math.round(m.risk_off * 100)}%` : ""}</small></div>
+            <small>${esc(account(k.split(":")[0])?.name ?? "")} · ${m.voices} analysts · vote ${fmt.dir(d)}${m.risk_off > 0.3 ? ` · risk warnings ${Math.round(m.risk_off * 100)}%` : ""}</small>
+            <small>${learnedNote(m)}</small></div>
           ${spark(closes[i])}
           <div class="lean" title="Council vote ${fmt.dir(d)}"><span style="left:${d >= 0 ? 50 : 50 + d * 50}%;width:${Math.abs(d) * 50}%;background:${d >= 0 ? "var(--up)" : "var(--down)"}"></span></div></div>`;
       }).join("") : `<div class="empty">No market is watched yet.</div>`;
@@ -1409,6 +1410,12 @@ const views = {
     return {};
   },
 };
+
+function learnedNote(m) {
+  if (!m.learned_from) return "Learned model: waiting for its first outcomes";
+  if (!m.learned_share) return `Learned model: still learning, ${m.learned_from} outcomes so far, no say in the vote yet`;
+  return `Learned model ${fmt.dir(m.learned ?? 0)} · earned ${Math.round(m.learned_share * 100)}% of the vote from ${m.learned_from} outcomes`;
+}
 
 function statusTag(a) {
   if (!a.status) return `<span class="tag">checking</span>`;

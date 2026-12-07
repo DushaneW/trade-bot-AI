@@ -202,3 +202,16 @@ def test_markets_are_offered_in_the_quote_currency_the_exchange_uses():
     assert listed_pairs(suggested, {"BTC/USDT", "ETH/USDT"}) == ["BTC/USDT", "ETH/USDT"]
     assert listed_pairs(suggested, {"BTC/EUR", "ETH/EUR", "BTC/USD"}) == ["BTC/USD", "ETH/EUR"]
     assert listed_pairs(suggested, {"XRP/EUR"}) == []
+
+
+async def test_the_chair_mentions_the_learned_model_once_it_has_a_say(lead, engine, monkeypatch):
+    from quorum.bots import Consensus
+
+    await finished(lead)
+    acc = next(iter(engine.accounts.values()))
+    await engine._tick_account(acc)
+    key = f"{acc.id}:BTC/USDT"
+    monkeypatch.setattr(engine.council, "consensus",
+                        lambda *a, **k: Consensus(0.4, 0.0, [], learned=0.5, learned_share=0.3))
+    text, items = lead._rule_answer([key], {key: []})
+    assert "learned model leans up (+0.50)" in items[0]["text"] and "30% of the vote" in items[0]["text"]

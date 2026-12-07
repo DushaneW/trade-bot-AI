@@ -49,7 +49,9 @@ Analysts read markets and vote; traders hold small budgets and trade; you report
 You receive a JSON snapshot of the council: markets with the reputation-weighted vote (-1 bearish to +1 bullish)
 and risk warnings, fresh analyst readings, every trader's budget, equity, return, win rate and risk profile
 (all traders place real orders, on a testnet when the account is one), and each analyst's measured accuracy:
-overall, per market (by_market) and per market mood (by_regime: trend or chop).
+overall, per market (by_market) and per market mood (by_regime: trend or chop). Each market may also carry
+"learned": a model's view (-1 to +1) of how the analysts combine, and "learned_share": how much of the vote it
+has earned by being right there. A share of 0 means it is still learning and has no say yet.
 
 How to answer:
 - Use only facts present in the snapshot. Quote the numbers. If the snapshot cannot answer the question, say so.
@@ -421,6 +423,10 @@ class Lead:
                          f"says \"{best['note']}\".")
             if c.risk_off > 0.3:
                 text += f" Risk warnings at {c.risk_off:.0%}: traders size down."
+            if c.learned is not None and c.learned_share > 0:
+                side = "up" if c.learned > 0 else "down"
+                text += (f" The learned model leans {side} ({c.learned:+.2f}) and has earned "
+                         f"{c.learned_share:.0%} of the vote here.")
             holders = [b.config["name"] for b in self.engine.bots.values()
                        if b.ledger and b.ledger.position(key).is_open]
             if holders:

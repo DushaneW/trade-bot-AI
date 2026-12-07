@@ -862,8 +862,11 @@ class Engine:
         now = now_ms()
         for key, price in self.prices.items():
             c = self.council.consensus(key, now, self.bar_ms.get(key, 60_000), self.regime.get(key))
+            blender = self.council.blenders.get(key)
             markets[key] = {"price": price, "direction": c.direction, "risk_off": c.risk_off,
-                            "voices": len(c.voices), "regime": self.regime.get(key)}
+                            "voices": len(c.voices), "regime": self.regime.get(key),
+                            "learned": c.learned, "learned_share": c.learned_share,
+                            "learned_from": blender.seen if blender else 0}
         return {
             "halted": self.risk.halted,
             "running": self.running,
