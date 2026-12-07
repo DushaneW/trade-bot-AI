@@ -127,8 +127,12 @@ class CryptoConnector(Connector):
             raise RuntimeError(f"Nothing to {side.value}: the account holds no free {base}")
 
         params = {"clientOrderId": client_id} if client_id else {}
+        price_hint = None
+        if side == Side.BUY and self.ex.options.get("createMarketBuyOrderRequiresPrice"):
+            # Coinbase, Gate, HTX and others size a market buy in money; ccxt turns qty x price into that.
+            price_hint = float((await self.ex.fetch_ticker(symbol))["last"])
         try:
-            o = await self.ex.create_order(symbol, "market", side.value, qty, None, params)
+            o = await self.ex.create_order(symbol, "market", side.value, qty, price_hint, params)
         except ccxt.NetworkError:
             # The request may have reached the exchange before the connection broke. Sending it again could
             # double the position, so look for it by its client id first.
