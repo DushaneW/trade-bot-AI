@@ -37,6 +37,8 @@ from .storage import Store
 log = logging.getLogger(__name__)
 
 WEB = Path(__file__).parent / "web"
+
+
 def _default_data_dir() -> Path:
     """`./data` when running from a checkout, `~/.quorum` when installed with pip."""
     repo = Path(__file__).resolve().parents[1]
@@ -83,7 +85,7 @@ def create_app(data_dir: Path | None = None, strategies_dir: Path | None = None)
     app = FastAPI(title="Quorum", lifespan=lifespan, docs_url="/api/docs")
 
     @app.middleware("http")
-    async def revalidate_assets(request, call_next):
+    async def sign_in_and_revalidate(request, call_next):
         if gate.enabled and request.url.path not in OPEN_PATHS and not gate.allows(request.cookies.get(COOKIE)):
             if request.url.path.startswith("/api/"):
                 return JSONResponse({"detail": "Sign in first"}, status_code=401)
