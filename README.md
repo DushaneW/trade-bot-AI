@@ -334,6 +334,28 @@ see the result next to simply buying and holding, which is the number most strat
 A good backtest means "this idea isn't obviously broken". Try anything promising on a testnet account before
 giving it real money.
 
+Fills pay half the spread plus the square-root law of market impact (volatility times the square root of the
+order over the candle's volume), so a big order in a thin market costs what it would really cost.
+
+### The audit
+
+Every backtest then tries to break its own result and ends with a verdict: **rejected**, **needs work** or
+**cleared for testnet**. Nothing is ever cleared for real money on a backtest alone.
+
+- **Random entries.** The same risk rules, but entries by coin flip at the same rate and holding time, 40 times.
+  If chance does as well more than 10% of the time, the strategy is rejected. On a rising market random longs
+  make money too, so this is the number to beat, not zero.
+- **Parameters moved 15%.** A strategy that only works at one exact setting is fitted to noise.
+- **Without the best 5% of trades.** A result made by a few lucky trades doesn't count.
+- **Edge statistics.** The distribution of per-trade returns (compounded and plain averages, skew, kurtosis), a
+  bootstrap interval for the average, the chance the edge is real, deflated for the number of settings tried, and
+  how many trades it would take to be 95% sure. Fewer than 30 closed trades is never enough.
+
+Traders get the same statistics on their own page from live trades, and from 30 closed trades on they size by a
+quarter of the Kelly fraction, computed from the lower end of their average: with no proven edge, a quarter size.
+When a trader is in a losing stretch, its page shows a post-mortem that names one cause: bad data or software,
+expensive execution, a market regime it loses in, or plain variance (then the advice is to change nothing).
+
 ### Walk-forward
 
 <img src="docs/walkforward.png" width="100%" alt="A walk-forward test with four unseen stretches">
@@ -502,6 +524,9 @@ pip install -e ".[dev]"
 ruff check quorum tests strategies
 pytest -q
 ```
+
+[docs/market-state.md](docs/market-state.md) specifies the market state vector and its calibration, and
+[docs/risk.md](docs/risk.md) lists the failure modes and the rule and test for each.
 
 The tests need no keys and no network. [docs/architecture.md](docs/architecture.md) follows one candle from the
 exchange to an order, and [CONTRIBUTING.md](CONTRIBUTING.md) has the house rules.

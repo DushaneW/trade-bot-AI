@@ -19,8 +19,9 @@ Every 20 seconds, running or not, it also checks the backup stops resting on the
 
 1. **Series.** The closed candles become a `Series` (high, low, close, volume arrays, oldest first). On crypto,
    `connector.extras()` adds funding, open interest and order-book data when an analyst needs it.
-2. **Regime and correlation.** The market is tagged `trend` or `chop` from its efficiency ratio, and the
-   correlation between the account's markets is refreshed.
+2. **State, regime and correlation.** `state.measure` computes the market's state (volatility, memory, drift,
+   tails, impact and a distribution-shift distance) and its regime: trend, revert, noise or shock. See
+   [market-state.md](market-state.md). The correlation between the account's markets is refreshed.
 3. **Scoring.** `learning.Council.score()` resolves predictions made 8 bars ago against the current price and
    updates each analyst's record: overall, for that market, and for that regime. Confident calls and calls on
    big moves count for more, and older calls fade. The same step teaches each market's blender from what the
@@ -35,8 +36,9 @@ Every 20 seconds, running or not, it also checks the backup stops resting on the
 6. **Traders.** Each trader looks at its own setup and the vote and may return an `Intent`: buy, sell or exit,
    with a size as a fraction of its equity. The engine scales the size by the risk profile, by how united the
    vote is, and by the trader's own form over its last closed trades.
-7. **Risk.** `risk.RiskManager.review()` turns the intent into a quantity or refuses it: position cap, cash,
-   correlated holdings, exchange minimum, the kill switch. Exits are always allowed.
+7. **Risk.** `risk.RiskManager.review()` turns the intent into a quantity or refuses it: shock lockout, position
+   cap, correlated holdings, gross exposure, the tail-loss budget, cash, exchange minimum, the kill switch. Exits
+   are always allowed. See [risk.md](risk.md).
 8. **Order.** The connector places a market order. The fill is booked in that trader's own `Ledger`, saved, and
    published.
 9. **Backup stop.** After every fill the engine makes sure one stop order rests on the exchange for the trader's

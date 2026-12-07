@@ -6,6 +6,19 @@ What changed for the people running Quorum. Newest first.
 
 ### New
 
+- **Market state before any rule.** Each market's volatility, memory (variance ratio), drift (Kalman slope),
+  jumps and impact are measured on every candle, decorrelated, and turned into a regime: trend, revert, noise or
+  shock. A Wasserstein distance flags a changed return distribution. See docs/market-state.md.
+- **Hard limits:** no new entries in a shock, volatility-targeted sizes, a tail-loss budget (expected shortfall
+  and a correlation-one stress over the next hour within the daily limit), a weekly loss limit, no leverage, and
+  circuit breakers for order loops and failing orders. See docs/risk.md.
+- **Edge statistics and Kelly sizing** from each trader's closed trades.
+- **Backtest audit** against random entries, nudged parameters and its best trades, with a verdict; square-root
+  impact on fills; an embargo between walk-forward stretches.
+- **Post-mortem** for losing stretches: data, execution, regime or variance, with the numbers.
+- **Execution safety:** client order ids so a dropped connection never doubles an order, reconciliation of the
+  books with the exchange every five minutes, slippage recorded on every fill.
+- **Interactive Brokers** for stocks, through IB Gateway or TWS.
 - **The council learns how to combine its analysts.** Each market has a small learning model that works out how
   the analysts' readings add up, including reading a reliably wrong one backwards. It earns a share of the vote
   (up to 60%) only once its own calls have proven right on that market. The Markets page shows its view and
