@@ -6,6 +6,16 @@ What changed for the people running Quorum. Newest first.
 
 ### New
 
+- **The council learns how to combine its analysts.** Each market has a small learning model that works out how
+  the analysts' readings add up, including reading a reliably wrong one backwards. It earns a share of the vote
+  (up to 60%) only once its own calls have proven right on that market. The Markets page shows its view and
+  share.
+- **Fairer scores.** Confident calls and calls on big moves count for more, and old calls fade, so an analyst
+  that stops working loses its vote within a couple of hundred calls.
+- **Traders size by their own form:** up to 25% bigger on a good run, up to 25% smaller on a bad one, and slower
+  after three losses in a row.
+- **Nine more exchanges:** Binance US, Bitvavo, Bitfinex, Crypto.com, HTX, Gemini, Phemex, BingX and Bitstamp.
+  Setup offers each coin in the currency the exchange trades it against, such as BTC/EUR on Bitvavo.
 - Ask the Chair *"What are we holding?"* and it lists every open position with its result and its stop.
 - Telegram `/positions` does the same from your phone.
 - The daily summary counts the last 24 hours: orders, closed results and fees. *Send the summary now* in Settings

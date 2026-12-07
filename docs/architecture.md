@@ -22,15 +22,19 @@ Every 20 seconds, running or not, it also checks the backup stops resting on the
 2. **Regime and correlation.** The market is tagged `trend` or `chop` from its efficiency ratio, and the
    correlation between the account's markets is refreshed.
 3. **Scoring.** `learning.Council.score()` resolves predictions made 8 bars ago against the current price and
-   updates each analyst's record: overall, for that market, and for that regime.
+   updates each analyst's record: overall, for that market, and for that regime. Confident calls and calls on
+   big moves count for more, and older calls fade. The same step teaches each market's blender from what the
+   analysts said 8 bars ago and what happened since.
 4. **Analysts.** Each analyst reads the markets it watches and returns a `Reading`: a kind, a direction from -1 to
    +1, a confidence and a note. The council stores it as a prediction and publishes it on the bus.
 5. **The vote.** For each market, `Council.consensus()` weighs every fresh reading by how often that analyst has
    been right *in this market and this regime*, shrunk toward its overall record until it has history of its
-   own. Volatility warnings go into a separate `risk_off` score.
+   own. Volatility warnings go into a separate `risk_off` score. Each market's `Blender`, a small online
+   logistic regression, also turns the fresh readings into a chance of a rise; once its own scored calls show
+   it is right there, it earns up to 60% of the vote.
 6. **Traders.** Each trader looks at its own setup and the vote and may return an `Intent`: buy, sell or exit,
-   with a size as a fraction of its equity. The engine scales the size by the risk profile and by how united the
-   vote is.
+   with a size as a fraction of its equity. The engine scales the size by the risk profile, by how united the
+   vote is, and by the trader's own form over its last closed trades.
 7. **Risk.** `risk.RiskManager.review()` turns the intent into a quantity or refuses it: position cap, cash,
    correlated holdings, exchange minimum, the kill switch. Exits are always allowed.
 8. **Order.** The connector places a market order. The fill is booked in that trader's own `Ledger`, saved, and

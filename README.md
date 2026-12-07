@@ -188,6 +188,23 @@ Mason above is right 86% of the time on ETH and only 39% on BTC, so its vote car
 and very little on BTC. New records start close to the analyst's overall score and earn their own weight as
 calls pile up, so a few lucky guesses can't take over.
 
+Not every call counts the same. A confident call counts for more than a hesitant one, and a call on a big move
+counts for more than one on noise, so an analyst can't build a reputation on safe, tiny predictions. Old calls
+also fade: after about 140 newer calls, a call counts half as much. On one-minute candles that is a few hours.
+Markets change, and an analyst that stopped working loses its vote quickly instead of coasting on old wins.
+
+**Learning how to combine them.** Weighting analysts by their record has a blind spot: an analyst that is
+reliably wrong only gets a small vote, but it still pulls the wrong way. So every market also has a small
+learning model (an online logistic regression) that watches what all the analysts said and what the price did
+next, and works out how to combine them. It can learn that two analysts agreeing means more than either alone, or
+that one should be read backwards. Its own calls are scored like an analyst's, and it only gets a say in the vote
+once it has proven itself on that market, at most 60%. The Markets page shows how much of the vote each market's
+model has earned so far.
+
+**Traders learn from their own results too.** After five closed trades, a trader on a good run buys up to 25%
+more per entry and one on a bad run up to 25% less; three losses in a row always slow it down. Each trader's page
+shows this as its *Form*.
+
 Vector also reads two charts at once, the one you trade and one twelve times longer, and speaks up louder when
 both agree. And traders size their entries by how united the team is: a split vote means a smaller position,
 a unanimous one a slightly bigger one.
