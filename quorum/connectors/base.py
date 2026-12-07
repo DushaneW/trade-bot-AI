@@ -57,7 +57,12 @@ class Connector(ABC):
     async def check(self) -> KeyCheck: ...
 
     @abstractmethod
-    async def market_order(self, symbol: str, side: Side, qty: float) -> ExecResult: ...
+    async def market_order(self, symbol: str, side: Side, qty: float, client_id: str | None = None) -> ExecResult:
+        """Buy or sell at market. `client_id` makes a retried order findable instead of placed twice."""
+
+    async def holdings(self, symbol: str) -> float | None:
+        """How much of the symbol's asset the account really holds, or None when the venue can't say simply."""
+        return None
 
     def normalize_qty(self, symbol: str, qty: float) -> float:
         return qty

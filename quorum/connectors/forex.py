@@ -48,10 +48,12 @@ class OandaConnector(Connector):
     def normalize_qty(self, symbol: str, qty: float) -> float:
         return float(int(qty))
 
-    async def market_order(self, symbol: str, side: Side, qty: float) -> ExecResult:
+    async def market_order(self, symbol: str, side: Side, qty: float, client_id: str | None = None) -> ExecResult:
         units = int(qty) if side == Side.BUY else -int(qty)
-        r = await self.http.post(f"/v3/accounts/{self.account_id}/orders", json={
-            "order": {"units": str(units), "instrument": symbol, "type": "MARKET", "timeInForce": "FOK"}})
+        order = {"units": str(units), "instrument": symbol, "type": "MARKET", "timeInForce": "FOK"}
+        if client_id:
+            order["clientExtensions"] = {"id": client_id}
+        r = await self.http.post(f"/v3/accounts/{self.account_id}/orders", json={"order": order})
         r.raise_for_status()
         fill = r.json().get("orderFillTransaction")
         if not fill:

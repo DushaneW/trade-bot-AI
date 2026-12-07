@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -37,6 +38,8 @@ EQUITY_EVERY_S = 10
 MAX_ORDERS_PER_MINUTE = 30  # more than this is a loop, not trading: trip the kill switch
 MAX_FAILURES = 5            # failed orders within five minutes that trip it too
 TAIL_BARS = 500             # history the tail-loss check simulates from
+RECONCILE_S = 300           # how often the books are compared with the exchange
+RECONCILE_TOLERANCE = 0.02  # fees taken in the coin and rounding leave the exchange slightly short
 STALE_AFTER_S = 180   # no market data for this long counts as an outage
 STOP_CHECK_S = 20     # how often resting exchange stops are looked up
 STOP_MARGIN = 0.005   # the exchange stop sits this much past the trader's own stop: a backup, not a rival
@@ -58,6 +61,7 @@ class AccountRuntime:
     status: KeyCheck | None = None
     last_poll: float = 0.0
     last_stop_check: float = 0.0
+    last_reconcile: float = 0.0
     last_data: float = 0.0  # wall-clock time of the last successful market data fetch
     error: str | None = None
 
@@ -534,6 +538,9 @@ class Engine:
                     acc.last_stop_check = started
                     try:
                         await self._check_stops(acc)
+                        if started - acc.last_reconcile >= RECONCILE_S:
+                            acc.last_reconcile = started
+                            await self.reconcile(acc)
                     except asyncio.CancelledError:
                         raise
                     except Exception as exc:
@@ -729,8 +736,10 @@ class Engine:
 
         if await self._circuit_breaker(failed=False) and not force:
             return
+        client_id = "q" + uuid.uuid4().hex[:20]  # letters and digits only: some exchanges allow nothing else
         try:
-            res = await acc.connector.market_order(symbol, side, acc.connector.normalize_qty(symbol, verdict_qty))
+            res = await acc.connector.market_order(symbol, side, acc.connector.normalize_qty(symbol, verdict_qty),
+                                                   client_id=client_id)
             fill_price, fee = res.price, res.fee
             # A fee taken from the bought coin means we hold less of it than we bought.
             fill_qty = res.qty - res.fee_base if side == Side.BUY else res.qty
@@ -744,10 +753,13 @@ class Engine:
 
         fill = Fill(new_id("ord"), bot.id, key, side, fill_qty, fill_price, fee, bot.mode,
                     reason + (f" ({note})" if note else ""))
-        self._book(bot, key, fill, council)
+        # What the decision cost in execution: positive when the fill was worse than the price it was made on.
+        slippage = (fill_price / price - 1) * (1 if side == Side.BUY else -1) * 10_000
+        self._book(bot, key, fill, council, extra={"decision_price": price, "slippage_bps": round(slippage, 2),
+                                                   "client_id": client_id})
         await self._sync_stop(bot, key)
 
-    def _book(self, bot: BotRuntime, key: str, fill: Fill, council: Any = None) -> None:
+    def _book(self, bot: BotRuntime, key: str, fill: Fill, council: Any = None, extra: dict | None = None) -> None:
         assert bot.ledger is not None
         acc = self.accounts[bot.config["account_id"]]
         symbol, side, fill_price = key.split(":", 1)[1], fill.side, fill.price
@@ -760,6 +772,7 @@ class Engine:
         bot.last_action = fill.reason
         payload = fill.to_dict()
         payload["bot_name"] = bot.config["name"]
+        payload.update(extra or {})
         if council is not None:
             payload["council"] = {"direction": council.direction, "risk_off": council.risk_off,
                                   "voices": len(council.voices)}
@@ -851,6 +864,33 @@ class Engine:
         fill = Fill(new_id("ord"), bot.id, key, side, qty, price, state.fee, bot.mode,
                     "Backup stop filled on the exchange")
         self._book(bot, key, fill)
+
+    async def reconcile(self, acc: AccountRuntime) -> list[str]:
+        """Compare the traders' books with what the exchange really holds; pause traders on any market that is short.
+
+        The exchange holding more is fine (the owner's own coins). Holding less means the books are wrong: a manual
+        sale, a missed fill or a bug. Trading on wrong books compounds the error, so those traders stop.
+        """
+        booked: dict[str, float] = {}
+        for bot in self.bots.values():
+            if bot.ledger and bot.config["account_id"] == acc.id:
+                for key, pos in bot.ledger.positions.items():
+                    if pos.qty > 0:
+                        booked[key] = booked.get(key, 0.0) + pos.qty
+        problems = []
+        for key, qty in booked.items():
+            held = await acc.connector.holdings(key.split(":", 1)[1])
+            if held is None or held >= qty * (1 - RECONCILE_TOLERANCE):
+                continue
+            why = (f"The exchange holds {held:.8g} {key.split(':', 1)[1]} but the books say {qty:.8g}. "
+                   "Trading on that market is paused until you check")
+            problems.append(why)
+            for bot in self.bots.values():
+                if bot.ledger and bot.ledger.position(key).is_open and not bot.paused_reason:
+                    bot.paused_kind, bot.paused_reason = "reconcile", why
+                    self.bus.publish("bot", {"event": "paused", "bot": bot.id, "name": bot.config["name"],
+                                             "reason": why})
+        return problems
 
     async def _check_stops(self, acc: AccountRuntime) -> None:
         """Settle stops that filled (perhaps while Quorum was off) and place any that are missing."""

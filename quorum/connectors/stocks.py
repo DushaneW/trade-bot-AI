@@ -50,11 +50,12 @@ class AlpacaConnector(Connector):
         return KeyCheck(True, True, False, "Key works. Alpaca trading keys cannot withdraw funds.",
                         float(acc.get("cash") or 0))
 
-    async def market_order(self, symbol: str, side: Side, qty: float) -> ExecResult:
+    async def market_order(self, symbol: str, side: Side, qty: float, client_id: str | None = None) -> ExecResult:
         qty = round(qty, 6)
-        r = await self.trade.post("/v2/orders", json={
-            "symbol": symbol, "qty": str(qty), "side": side.value,
-            "type": "market", "time_in_force": "day"})
+        order = {"symbol": symbol, "qty": str(qty), "side": side.value, "type": "market", "time_in_force": "day"}
+        if client_id:
+            order["client_order_id"] = client_id
+        r = await self.trade.post("/v2/orders", json=order)
         r.raise_for_status()
         oid = r.json()["id"]
         for _ in range(10):
@@ -64,6 +65,13 @@ class AlpacaConnector(Connector):
                 return ExecResult(float(o["filled_avg_price"]), float(o["filled_qty"]), 0.0)
         bars = await self.candles(symbol, 1)
         return ExecResult(bars[-1].close if bars else 0.0, qty, 0.0)
+
+    async def holdings(self, symbol: str) -> float | None:
+        r = await self.trade.get(f"/v2/positions/{symbol}")
+        if r.status_code == 404:
+            return 0.0
+        r.raise_for_status()
+        return float(r.json().get("qty") or 0)
 
     async def place_stop(self, symbol: str, side: Side, qty: float, trigger: float) -> str:
         qty = round(qty, 6)

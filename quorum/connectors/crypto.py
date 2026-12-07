@@ -128,7 +128,7 @@ class CryptoConnector(Connector):
         market = (self.ex.markets or {}).get(symbol) or {}
         return float(((market.get("limits") or {}).get("cost") or {}).get("min") or 0)
 
-    async def market_order(self, symbol: str, side: Side, qty: float) -> ExecResult:
+    async def market_order(self, symbol: str, side: Side, qty: float, client_id: str | None = None) -> ExecResult:
         await self._markets()
         market = self.ex.market(symbol)
         base, quote = market["base"], market["quote"]
@@ -141,7 +141,15 @@ class CryptoConnector(Connector):
         if qty <= 0:
             raise RuntimeError(f"Nothing to {side.value}: the account holds no free {base}")
 
-        o = await self.ex.create_order(symbol, "market", side.value, qty)
+        params = {"clientOrderId": client_id} if client_id else {}
+        try:
+            o = await self.ex.create_order(symbol, "market", side.value, qty, None, params)
+        except ccxt.NetworkError:
+            # The request may have reached the exchange before the connection broke. Sending it again could
+            # double the position, so look for it by its client id first.
+            o = await self._find_order(symbol, client_id) if client_id else None
+            if o is None:
+                raise
         if not o.get("filled") and o.get("id"):
             try:
                 o = await self.ex.fetch_order(o["id"], symbol)
@@ -153,6 +161,22 @@ class CryptoConnector(Connector):
         filled = float(o.get("filled") or qty)
         fee_quote, fee_base = _fees(o, base, quote, price, filled)
         return ExecResult(price, filled, fee_quote, fee_base)
+
+    async def _find_order(self, symbol: str, client_id: str) -> dict | None:
+        since = self.ex.milliseconds() - 10 * 60_000
+        for fetch in (self.ex.fetch_closed_orders, self.ex.fetch_open_orders):
+            try:
+                for o in await fetch(symbol, since, 50):
+                    if o.get("clientOrderId") == client_id:
+                        return o
+            except Exception:
+                continue
+        return None
+
+    async def holdings(self, symbol: str) -> float | None:
+        await self._markets()
+        base = self.ex.market(symbol)["base"]
+        return float(((await self.ex.fetch_balance()).get("total") or {}).get(base) or 0)
 
     # ------------------------------------------------------------------ stops on the exchange
 

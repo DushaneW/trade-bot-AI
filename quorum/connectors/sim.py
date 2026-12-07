@@ -89,6 +89,7 @@ class SimConnector(Connector):
         self.bar_seconds = bar_seconds
         self.paths: dict[str, _Path] = {}
         self.stops: dict[str, dict] = {}
+        self.held: dict[str, float] = {}
         self._ids = itertools.count(1)
 
     def _path(self, symbol: str) -> _Path:
@@ -111,6 +112,8 @@ class SimConnector(Connector):
                     # A gap through the trigger fills at the open, like a real stop-market order.
                     px = min(stop["trigger"], c.open) if stop["side"] == Side.SELL else max(stop["trigger"], c.open)
                     stop.update(status="filled", price=px, fee=stop["qty"] * px * 0.001)
+                    sign = -1 if stop["side"] == Side.SELL else 1
+                    self.held[symbol] = self.held.get(symbol, 0.0) + sign * stop["qty"]
                     break
 
     async def place_stop(self, symbol: str, side: Side, qty: float, trigger: float) -> str:
@@ -135,6 +138,9 @@ class SimConnector(Connector):
             self.stops[order_id]["status"] = "gone"
             return StopState("gone")
         return state
+
+    async def holdings(self, symbol: str) -> float | None:
+        return self.held.get(symbol, 0.0)
 
     async def extras(self, symbol: str) -> dict[str, float]:
         """Plausible funding, open interest and order-book readings derived from the simulated path."""
@@ -163,6 +169,7 @@ class SimConnector(Connector):
     async def check(self) -> KeyCheck:
         return KeyCheck(True, True, False, "Simulated market. No real money involved.")
 
-    async def market_order(self, symbol: str, side: Side, qty: float) -> ExecResult:
+    async def market_order(self, symbol: str, side: Side, qty: float, client_id: str | None = None) -> ExecResult:
         price = self._path(symbol).price
+        self.held[symbol] = self.held.get(symbol, 0.0) + (qty if side == Side.BUY else -qty)
         return ExecResult(price, qty, abs(qty * price) * 0.001)

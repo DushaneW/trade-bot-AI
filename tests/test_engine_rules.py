@@ -100,7 +100,7 @@ async def test_a_fee_taken_in_the_bought_coin_is_booked_as_less_coin(team, monke
     bot, key = trader(engine), f"{acc.id}:BTC/USDT"
     price = engine.prices[key]
 
-    async def binance_style(symbol, side, qty):
+    async def binance_style(symbol, side, qty, client_id=None):
         return ExecResult(price, qty, qty * price * 0.001, fee_base=qty * 0.001)
     monkeypatch.setattr(acc.connector, "market_order", binance_style)
     await engine._execute(bot, key, Side.BUY, 60 / price, "test")
@@ -116,8 +116,8 @@ async def test_a_crumb_left_after_selling_is_written_off(team, monkeypatch):
     held = bot.ledger.position(key).qty
     real = acc.connector.market_order
 
-    async def leaves_dust(symbol, side, qty):
-        return await real(symbol, side, qty * 0.999)  # the exchange sold a hair less than asked
+    async def leaves_dust(symbol, side, qty, client_id=None):
+        return await real(symbol, side, qty * 0.999, client_id)  # the exchange sold a hair less than asked
     monkeypatch.setattr(acc.connector, "market_order", leaves_dust)
     await engine._execute(bot, key, Side.SELL, held, "test exit")
     assert bot.ledger.position(key).qty == 0  # no crumb left for exits to retry forever
@@ -127,7 +127,7 @@ async def test_a_failed_order_is_reported_and_the_stop_put_back(team, monkeypatc
     engine, acc = team
     bot, key = await hold(engine, acc)
 
-    async def refuse(symbol, side, qty):
+    async def refuse(symbol, side, qty, client_id=None):
         raise RuntimeError("insufficient balance")
     monkeypatch.setattr(acc.connector, "market_order", refuse)
     await engine._execute(bot, key, Side.SELL, bot.ledger.position(key).qty, "test exit")
