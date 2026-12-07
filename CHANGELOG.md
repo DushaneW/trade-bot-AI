@@ -19,6 +19,9 @@ What changed for the people running Quorum. Newest first.
 - **Market intelligence** replaces the Markets page: per market a price chart, its state (volatility, memory,
   drift, jumps), the council's vote and every analyst's latest call, strongest first. A call lights up when the
   analyst changes its mind.
+- **Terminal:** live candles in any timeframe the exchange serves, a footprint per bar built from the exchange's
+  own trade feed (bid and ask volume at each level, point of control, 3:1 imbalances), volume and delta under
+  the chart, the order book as a ladder, and the team's fills, entries and stops drawn on the chart.
 - **Charts you can read.** Equity and backtest charts fill under the line, draw themselves in once, mark the
   latest value and show the value and time under the cursor. Prices and figures flash green or red as they move.
 - **Market state before any rule.** Each market's volatility, memory (variance ratio), drift (Kalman slope),

@@ -5,7 +5,7 @@ import re
 
 import ccxt.async_support as ccxt
 
-from ..models import Candle, Market, Side
+from ..models import Candle, Market, Side, Trade
 from .base import Connector, ExecResult, KeyCheck, StopState
 
 # Venues that keep trigger orders in a separate book and need a flag to look them up or cancel them.
@@ -15,6 +15,9 @@ TRIGGER_PARAMS = {"okx": {"trigger": True}, "bybit": {"trigger": True}, "bitget"
                   "gateeu": {"trigger": True}}
 STOP_LIMIT_ROOM = 0.01  # a stop-limit may fill up to 1% past its trigger, so a fast fall still gets out
 BOOK_DEPTH = 0.005      # order-book imbalance counts resting size within 0.5% of the mid price
+CHART_TIMEFRAMES = ("1m", "5m", "15m", "1h", "4h", "1d")
+TRADES_PER_REQUEST = 1000
+BOOK_LEVELS = (500, 100, None)  # the terminal's ladder wants depth; the first one the venue accepts wins
 
 
 def _reason(exc: Exception) -> str:
@@ -268,6 +271,35 @@ class CryptoConnector(Connector):
             except Exception:
                 pass
         return out
+
+    def chart_timeframes(self) -> list[str]:
+        offered = self.ex.timeframes or {}
+        return [tf for tf in CHART_TIMEFRAMES if tf in offered] or [self.timeframe]
+
+    async def chart(self, symbol: str, timeframe: str, limit: int) -> list[Candle]:
+        rows = await self.ex.fetch_ohlcv(symbol, timeframe, limit=limit)
+        return [Candle(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5] or 0)) for r in rows]
+
+    async def order_book(self, symbol: str) -> dict[str, list[list[float]]] | None:
+        for depth in BOOK_LEVELS:
+            try:
+                book = await self.ex.fetch_order_book(symbol, depth)
+                break
+            except ccxt.BadRequest:
+                continue  # venues accept only their own depth steps; the last try asks for the default
+        else:
+            return None
+        return {side: [[float(level[0]), float(level[1])] for level in book[side]] for side in ("bids", "asks")}
+
+    async def trades(self, symbol: str, since: int | None) -> tuple[list[Trade], bool]:
+        if not self.ex.has.get("fetchTrades"):
+            return [], False
+        rows = await self.ex.fetch_trades(symbol, since=since, limit=TRADES_PER_REQUEST)
+        out = [Trade(int(r["timestamp"]), float(r["price"]), float(r["amount"]), r["side"] == "buy",
+                     str(r.get("id") or ""))
+               for r in rows if r.get("timestamp") and r.get("side") in ("buy", "sell") and r.get("amount")]
+        out.sort(key=lambda t: t.ts)
+        return out, len(rows) >= TRADES_PER_REQUEST
 
     async def close(self) -> None:
         await self.ex.close()

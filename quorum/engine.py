@@ -26,6 +26,7 @@ from .connectors.base import StopState
 from .learning import Council, Reputation
 from .ledger import Ledger
 from .models import Fill, Market, Mode, Side, Signal, new_id, now_ms
+from .orderflow import BACKFILL_BARS, CATCH_UP_REQUESTS, TAPE_IDLE_S, Tape, footprint, nice_step
 from .postmortem import diagnose
 from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, record_scale, tail_room, vol_scale
 from .security import Vault, mask
@@ -141,6 +142,7 @@ class Engine:
         self.risk = RiskManager()
         self.council = Council()
         self.accounts: dict[str, AccountRuntime] = {}
+        self.tapes: dict[str, Tape] = {}  # trade tapes for markets open in the terminal
         self.bots: dict[str, BotRuntime] = {}
         self.series: dict[str, Series] = {}
         self.prices: dict[str, float] = {}
@@ -1045,6 +1047,51 @@ class Engine:
                 lines.append(f"{bot.config['name']}: {held} at {pos.avg_price:.6g}, now {price:.6g} "
                              f"({result:+,.2f}){stop}")
         return lines
+
+    async def terminal(self, key: str, timeframe: str | None = None, bars: int = 300) -> dict[str, Any]:
+        """Candles, order book and footprint for one market, straight from the exchange.
+
+        The trade tape behind the footprint is fed only while someone has the terminal open: each call reads the
+        trades since the previous one. Tapes left alone for TAPE_IDLE_S are dropped."""
+        acc_id, symbol = key.split(":", 1)
+        conn = self.accounts[acc_id].connector
+        offered = conn.chart_timeframes()
+        tf = timeframe if timeframe in offered else conn.timeframe
+        candles, book = await asyncio.gather(conn.chart(symbol, tf, bars), self._order_book(conn, symbol))
+        now = time.time()
+        for k in [k for k, t in self.tapes.items() if now - t.viewed > TAPE_IDLE_S]:
+            del self.tapes[k]
+        gaps = [b.ts - a.ts for a, b in zip(candles, candles[1:], strict=False) if b.ts > a.ts]
+        bar_ms = min(gaps) if gaps else 0
+        tape = self.tapes.setdefault(key, Tape())
+        tape.viewed = now
+        # A new tape reaches a few bars back (a few seconds before a bar opens, so that bar counts as whole) and
+        # catches up a few requests at a time; venues that ignore `since` just hand over their latest trades.
+        since = tape.since
+        if since is None and candles and bar_ms:
+            since = candles[-1].ts - BACKFILL_BARS * bar_ms - 5_000
+        try:
+            for _ in range(CATCH_UP_REQUESTS):
+                batch, limit_hit = await conn.trades(symbol, since)
+                tape.add(batch, limit_hit)
+                if not limit_hit or tape.since == since:
+                    break
+                since = tape.since
+        except Exception as exc:
+            log.info("No trades from %s for %s: %s", conn.venue, symbol, exc)
+        step = nice_step(candles)
+        flow = footprint(tape.trades, bar_ms, step, tape.covered_from, candles[0].ts) if candles else {}
+        return {"key": key, "timeframe": tf, "timeframes": offered, "bar_ms": bar_ms, "step": step,
+                "candles": [[c.ts, c.open, c.high, c.low, c.close, c.volume] for c in candles],
+                "footprint": flow, "tape_from": tape.covered_from, "book": book}
+
+    @staticmethod
+    async def _order_book(conn: Connector, symbol: str) -> dict | None:
+        try:
+            return await conn.order_book(symbol)
+        except Exception as exc:
+            log.info("No order book from %s for %s: %s", conn.venue, symbol, exc)
+            return None
 
     def candles(self, key: str) -> list[float]:
         s = self.series.get(key)

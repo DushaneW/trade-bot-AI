@@ -8,7 +8,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
-from ..models import Candle, Market, Side
+from ..models import Candle, Market, Side, Trade
 
 
 @dataclass
@@ -83,6 +83,22 @@ class Connector(ABC):
     async def extras(self, symbol: str) -> dict[str, float]:
         """Data beyond candles (funding, open interest, order book). Empty when the venue offers none."""
         return {}
+
+    # What the terminal draws. Venues without a public book or tape keep these defaults.
+
+    def chart_timeframes(self) -> list[str]:
+        return [self.timeframe]
+
+    async def chart(self, symbol: str, timeframe: str, limit: int) -> list[Candle]:
+        return await self.candles(symbol, limit)
+
+    async def order_book(self, symbol: str) -> dict[str, list[list[float]]] | None:
+        """{"bids": [[price, size], ...], "asks": [...]}, best price first."""
+        return None
+
+    async def trades(self, symbol: str, since: int | None) -> tuple[list[Trade], bool]:
+        """Public trades from `since` (ms), oldest first, and whether the venue's per-request limit was hit."""
+        return [], False
 
     def min_order_value(self, symbol: str) -> float:
         """Smallest order the venue accepts, in the quote currency. 0 when the venue doesn't say."""

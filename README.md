@@ -369,6 +369,24 @@ and the page says so. Each stretch also shows what the default settings and plai
 
 <br>
 
+## The terminal
+
+The terminal draws one market straight from the exchange: candles in any timeframe the venue serves (1m to 1d),
+the order book as a price ladder, and the footprint of every bar. A footprint splits a bar into price levels and
+shows how much traded at each one against the bid (sellers crossing the spread) and against the ask (buyers
+crossing). The busiest level of the bar is outlined, and a level where one side outweighed the other diagonally
+by three to one is printed in bold. Under the chart sit each bar's volume, delta (ask minus bid), delta as a
+share of volume and the running delta.
+
+Only the exchange's own trade feed says which side was the aggressor, so the footprint is built from that feed
+while the terminal is open, starting a few bars back. Bars the feed did not cover from their open, or that fell
+in a gap, stay plain candles; nothing is estimated. Venues without a public trade feed or order book show
+candles only.
+
+What the team does lands on the same chart: every fill as a triangle, each open position's entry and its stop
+on the exchange as lines, and beside the book the council's vote, the market's state and the analysts' strongest
+calls. Scroll to zoom, drag to look back, double-click to return to the latest bar.
+
 ## Talking to the Chair
 
 Ask things like *"What about BTC?"*, *"How are my traders doing?"* or *"What are we holding?"*. The Chair asks

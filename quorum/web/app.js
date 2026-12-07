@@ -404,6 +404,7 @@ const I = {
   doc: '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"/><path d="M14 3.5V8h4"/>',
   chat: '<path d="M5 18.5 3.5 21l.5-3.5A8 8 0 1 1 12 20a8 8 0 0 1-4.5-1.4z"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h10"/>',
+  candles: '<path d="M7 3.5v17M17 3.5v17"/><rect x="4.5" y="7.5" width="5" height="8" rx="1"/><rect x="14.5" y="5.5" width="5" height="9" rx="1"/>',
 };
 const icon = (n, cls = "i") => `<svg viewBox="0 0 24 24" class="${cls}" aria-hidden="true">${I[n]}</svg>`;
 
@@ -417,7 +418,8 @@ function renderRail() {
   const link = (href, name, tip) => `<a href="${href}" class="${here === href || (href !== "#/" && here.startsWith(href)) || (href === "#/" && (here === "#/" || here.startsWith("#/agent"))) ? "active" : ""}" data-tip="${tip}" aria-label="${tip}">${icon(name)}</a>`;
   $("#rail").innerHTML = `
     ${link("#/", "team", "Team")}
-    ${link("#/markets", "markets", "Markets")}
+    ${link("#/markets", "markets", "Market intelligence")}
+    ${link("#/terminal", "candles", "Terminal")}
     ${link("#/activity", "activity", "Activity")}
     ${link("#/backtest", "rewind", "Backtest")}
     ${link("#/accounts", "accounts", "Accounts")}
@@ -522,7 +524,7 @@ $("#search").addEventListener("input", renderSide);
 
 // ------------------------------------------------------------------ tabs
 
-const PAGE_TITLES = { markets: "Market intelligence", activity: "Activity", backtest: "Backtest", accounts: "Accounts", settings: "Settings", new: "New bot" };
+const PAGE_TITLES = { markets: "Market intelligence", terminal: "Terminal", activity: "Activity", backtest: "Backtest", accounts: "Accounts", settings: "Settings", new: "New bot" };
 
 function renderTabs() {
   // (Re)drawn only when the set of tabs changes; the council button on the right updates on its own.
@@ -1025,9 +1027,7 @@ const views = {
         <small>${learnedNote(m)}</small></div>`;
     };
     const calls = (k) => {
-      const latest = new Map();
-      for (const msg of state.messages) if (msg.topic === "signal" && msg.data.instrument_key === k) latest.set(msg.data.source, msg);
-      const rows = [...latest.values()].sort((a, b) => Math.abs(b.data.direction) * b.data.confidence - Math.abs(a.data.direction) * a.data.confidence);
+      const rows = latestCalls(k);
       if (!rows.length) return `<div class="item" style="grid-template-columns:1fr"><span class="muted">No analyst has called this market yet.</span></div>`;
       return rows.map((msg) => {
         const d = msg.data, who = bot(d.source), dir = Math.max(-1, Math.min(1, d.direction));
@@ -1075,7 +1075,7 @@ const views = {
       }
       shown = keys.join();
       box.innerHTML = keys.length ? keys.map((k, i) => `<section class="intel">
-          <header><h2>${esc(sym(k))}</h2><div class="intel-head">${head(k, ms[k], closes[i])}</div>
+          <header><h2><a href="#/terminal?key=${encodeURIComponent(k)}" title="Open in the terminal">${esc(sym(k))}</a></h2><div class="intel-head">${head(k, ms[k], closes[i])}</div>
             <small>${esc(account(k.split(":")[0])?.name ?? "")}</small></header>
           <div class="intel-chart">${chartOf(k, i)}</div>
           <div class="gauges">${gauges(ms[k].state)}</div>
@@ -1650,6 +1650,408 @@ function replay(node, cls) {
   node.classList.add(cls);
 }
 
+// ------------------------------------------------------------------ terminal
+
+// Every analyst's latest call on one market, strongest first.
+function latestCalls(key) {
+  const latest = new Map();
+  for (const msg of state.messages) if (msg.topic === "signal" && msg.data.instrument_key === key) latest.set(msg.data.source, msg);
+  const weight = (m) => Math.abs(m.data.direction) * m.data.confidence;
+  return [...latest.values()].sort((a, b) => weight(b) - weight(a));
+}
+
+const short = (v) => {
+  const a = Math.abs(v);
+  if (!a) return "0";
+  return a >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : a >= 1e4 ? `${(v / 1e3).toFixed(1)}K` : a >= 100 ? v.toFixed(0)
+    : a >= 10 ? v.toFixed(1) : a >= 1 ? v.toFixed(2) : v.toFixed(3);
+};
+
+function roundSteps(lo, hi, count) {
+  const raw = (hi - lo) / count;
+  if (!(raw > 0)) return [];
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].find((m) => m * p >= raw) * p;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(v);
+  return out;
+}
+
+// Merge footprint levels into groups of `k` steps so every row stays tall enough to read.
+function mergeLevels(levels, step, k) {
+  if (k <= 1) return levels;
+  const out = new Map();
+  for (const [price, bid, ask] of levels) {
+    const p = Math.floor(price / (step * k) + 1e-9) * step * k;
+    const row = out.get(p) ?? [p, 0, 0];
+    row[1] += bid; row[2] += ask;
+    out.set(p, row);
+  }
+  return [...out.values()].sort((a, b) => b[0] - a[0]);
+}
+
+// Book levels grouped to the chart's price step, best first.
+function groupBook(levels, step, down) {
+  const out = new Map();
+  for (const [price, size] of levels) {
+    const p = step ? (down ? Math.floor(price / step + 1e-9) : Math.ceil(price / step - 1e-9)) * step : price;
+    out.set(p, (out.get(p) ?? 0) + size);
+  }
+  return [...out.entries()];
+}
+
+function terminalView(el, params) {
+  const markets = Object.keys(state.overview?.markets ?? {});
+  let key = params.get("key") ?? markets[0];
+  if (!key) {
+    el.innerHTML = `<div class="empty">No market is watched yet. Connect an account and add a trader first.</div>`;
+    return {};
+  }
+  let tf = params.get("tf");
+  let mode = local.get("termMode", "footprint");
+  let data = null, busy = false, error = "";
+  const view = { barW: 14, offset: 0 };  // offset: bars scrolled back from the latest
+  const mouse = { x: -1, y: -1, inside: false, drag: null };
+
+  el.innerHTML = `<div class="term">
+    <div class="term-bar">
+      <select class="input term-key" id="tm-key" aria-label="Market"></select>
+      <div class="seg" id="tm-tf"></div>
+      <div class="seg" id="tm-mode"><button data-mode="footprint">Footprint</button><button data-mode="candles">Candles</button></div>
+      <span class="term-ohlc" id="tm-ohlc"></span>
+      <span class="term-status" id="tm-status"></span>
+    </div>
+    <div class="term-main">
+      <div class="term-chart"><canvas id="tm-canvas"></canvas></div>
+      <aside class="term-side">
+        <div class="dom-head" id="dom-head"></div>
+        <div class="dom" id="dom"></div>
+        <div class="term-council" id="tm-council"></div>
+      </aside>
+    </div></div>`;
+  const cv = $("#tm-canvas", el), ctx = cv.getContext("2d");
+
+  let listed = "";
+  const listMarkets = () => {
+    // Markets appear in the overview as their first prices arrive, so the list can grow after the page opens.
+    const all = Object.keys(state.overview?.markets ?? {});
+    if (!all.includes(key)) all.unshift(key);
+    if (all.join() === listed) return;
+    listed = all.join();
+    $("#tm-key", el).innerHTML = all.map((k) => `<option value="${esc(k)}" ${k === key ? "selected" : ""}>${esc(sym(k))} · ${esc(account(k.split(":")[0])?.name ?? "")}</option>`).join("");
+  };
+  listMarkets();
+  const paintModes = () => $$("#tm-mode button", el).forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  paintModes();
+
+  const fetchData = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      data = await api(`/api/terminal?key=${encodeURIComponent(key)}${tf ? `&tf=${tf}` : ""}`);
+      error = "";
+      tf = data.timeframe;
+    } catch (e) {
+      error = e.message;
+    } finally {
+      busy = false;
+    }
+    $("#tm-tf", el).innerHTML = (data?.timeframes ?? []).map((t) => `<button data-tf="${esc(t)}" class="${t === tf ? "on" : ""}">${esc(t)}</button>`).join("");
+    listMarkets();
+    status();
+    side();
+    draw();
+  };
+
+  const status = () => {
+    const s = $("#tm-status", el);
+    if (error) { s.innerHTML = `<span class="down">${esc(error)}</span>`; return; }
+    if (!data) { s.textContent = "Loading…"; return; }
+    s.textContent = data.tape_from == null ? "This venue shares no trade tape: candles only"
+      : `Order flow since ${fmt.clock(data.tape_from)}, builds while this page is open`;
+  };
+
+  // ---------------------------------------------------------------- order book and council
+  const side = () => {
+    const b = data?.book, last = data?.candles.at(-1)?.[4];
+    if (!b || !b.bids.length || !b.asks.length) {
+      $("#dom-head", el).innerHTML = `<b>Order book</b>`;
+      $("#dom", el).innerHTML = `<div class="muted dom-none">${data ? "This venue publishes no order book." : ""}</div>`;
+    } else {
+      const rows = 22;
+      const asks = groupBook(b.asks, data.step, false).slice(0, rows).reverse();
+      const bids = groupBook(b.bids, data.step, true).slice(0, rows);
+      const max = Math.max(...asks.map((r) => r[1]), ...bids.map((r) => r[1]));
+      const bidSum = bids.reduce((t, r) => t + r[1], 0), askSum = asks.reduce((t, r) => t + r[1], 0);
+      const obi = (bidSum - askSum) / (bidSum + askSum || 1);
+      const spread = b.asks[0][0] - b.bids[0][0];
+      const row = (price, size, sideName) => `<div class="dom-row ${sideName}${last != null && Math.abs(price - last) < (data.step || 0) / 2 ? " last" : ""}">
+          <span class="dom-bid">${sideName === "bid" ? short(size) : ""}</span><span class="dom-price">${fmt.price(price)}</span><span class="dom-ask">${sideName === "ask" ? short(size) : ""}</span>
+          <i style="width:${((size / max) * 100).toFixed(1)}%"></i></div>`;
+      $("#dom-head", el).innerHTML = `<b>Order book</b><span class="${fmt.tone(obi)}" title="Bid size against ask size over the levels shown">OBI ${fmt.pct(obi)}</span><span class="muted">spread ${fmt.price(spread)}</span>`;
+      $("#dom", el).innerHTML = asks.map(([p, s]) => row(p, s, "ask")).join("") + `<div class="dom-mid">${fmt.price(last)}</div>` + bids.map(([p, s]) => row(p, s, "bid")).join("");
+    }
+    const m = state.overview?.markets?.[key];
+    if (!m) { $("#tm-council", el).innerHTML = ""; return; }
+    const d = Math.max(-1, Math.min(1, m.direction));
+    const calls = latestCalls(key).filter((c) => c.data.kind !== "risk").slice(0, 5);
+    $("#tm-council", el).innerHTML = `<div class="tc-head"><b>Council ${fmt.dir(d)}</b><span class="chip regime-${m.state?.regime ?? "none"}">${esc(REGIME_LABEL[m.state?.regime] ?? "Measuring")}</span></div>
+      <div class="lean big"><span style="left:${d >= 0 ? 50 : 50 + d * 50}%;width:${Math.abs(d) * 50}%;background:${d >= 0 ? "var(--up)" : "var(--down)"}"></span></div>
+      ${m.risk_off > 0.3 ? `<small class="down">Risk warnings ${Math.round(m.risk_off * 100)}%</small>` : ""}
+      ${calls.map((c) => `<div class="tc-call"><span>${esc(c.data.bot_name ?? bot(c.data.source)?.name ?? "")}</span><span class="muted">${esc(c.data.note)}</span><b class="${fmt.tone(c.data.direction)}">${fmt.dir(c.data.direction)}</b></div>`).join("")}`;
+  };
+
+  // ---------------------------------------------------------------- chart
+  const draw = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const W = cv.clientWidth, H = cv.clientHeight;
+    if (!W || !H) return;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const css = getComputedStyle(document.documentElement);
+    const c = (n) => css.getPropertyValue(n).trim();
+    const C = { bg: c("--bg"), line: c("--line-soft"), grid: c("--line"), text: c("--text"), muted: c("--muted"), faint: c("--faint"), up: c("--up"), down: c("--down"), accent: c("--accent"), raised: c("--raised") };
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+    const candles = data?.candles ?? [];
+    if (!candles.length) return;
+    const fp = data.footprint ?? {};
+    const showFlow = mode === "footprint" && Object.keys(fp).length > 0;
+
+    const AX = 78, TX = 22, ROW = 17, statsH = showFlow ? ROW * 4 : 0;
+    const x1 = W - AX, y0 = 10, yEnd = H - TX - statsH, volTop = yEnd - (yEnd - y0) * 0.14, y1 = showFlow ? yEnd - 4 : volTop - 6;
+    const n = candles.length, bw = view.barW;
+    const right = n - 1 - Math.round(view.offset), gap = 56; // room after the latest bar for its countdown
+    const count = Math.ceil(x1 / bw) + 1;
+    const from = Math.max(0, right - count), to = Math.min(n - 1, right);
+    const cx = (i) => x1 - gap - (right - i + 0.5) * bw;
+
+    let lo = Infinity, hi = -Infinity, vmax = 0;
+    for (let i = from; i <= to; i++) { lo = Math.min(lo, candles[i][3]); hi = Math.max(hi, candles[i][2]); vmax = Math.max(vmax, candles[i][5]); }
+    if (!Number.isFinite(lo)) return;
+    const padP = (hi - lo) * 0.06 || hi * 0.001;
+    lo -= padP; hi += padP;
+    const y = (p) => y0 + ((hi - p) / (hi - lo)) * (y1 - y0);
+    const priceAt = (py) => hi - ((py - y0) / (y1 - y0)) * (hi - lo);
+
+    // grid and price axis
+    ctx.font = "11px ui-monospace, Consolas, monospace";
+    ctx.textBaseline = "middle";
+    for (const p of roundSteps(lo, hi, Math.max(3, Math.floor((y1 - y0) / 56)))) {
+      ctx.fillStyle = C.line; ctx.fillRect(0, Math.round(y(p)) + 0.5, x1, 1);
+      ctx.fillStyle = C.faint; ctx.textAlign = "left"; ctx.fillText(fmt.price(p), x1 + 8, y(p));
+    }
+    // time axis
+    const day = data.bar_ms >= 86_400_000;
+    const every = Math.max(1, Math.ceil(84 / bw));
+    ctx.textAlign = "center";
+    for (let i = to - ((to % every) + every) % every; i >= from; i -= every) {
+      const t = new Date(candles[i][0]);
+      const label = day || (t.getHours() === 0 && t.getMinutes() === 0) ? t.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : fmt.clock(candles[i][0]);
+      ctx.fillStyle = C.line; ctx.fillRect(Math.round(cx(i)) + 0.5, y0, 1, yEnd - y0);
+      ctx.fillStyle = C.faint; ctx.fillText(label, cx(i), H - TX / 2);
+    }
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, x1, yEnd); ctx.clip();
+
+    // volume
+    if (!showFlow) {
+      for (let i = from; i <= to; i++) {
+        const [, o, , , cl, v] = candles[i];
+        const h = vmax ? (v / vmax) * (yEnd - volTop) : 0;
+        ctx.fillStyle = cl >= o ? C.up : C.down;
+        ctx.globalAlpha = 0.28;
+        ctx.fillRect(cx(i) - bw * 0.35, yEnd - h, Math.max(1, bw * 0.7), h);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // candles and footprints
+    const cellH = data.step ? (data.step / (hi - lo)) * (y1 - y0) : 0;
+    const k = cellH ? Math.max(1, Math.ceil(13 / cellH)) : 1;
+    for (let i = from; i <= to; i++) {
+      const [ts, o, h, l, cl] = candles[i];
+      const tone = cl >= o ? C.up : C.down;
+      const bar = fp[ts];
+      if (showFlow && bar && bw >= 46) {
+        const levels = mergeLevels(bar.levels, data.step, k);
+        const rowH = data.step * k / (hi - lo) * (y1 - y0);
+        const left = cx(i) - bw / 2 + 6, width = bw - 9;
+        const most = Math.max(...levels.map((r) => Math.max(r[1], r[2])));
+        const poc = levels.reduce((a, r) => (r[1] + r[2] > a[1] + a[2] ? r : a));
+        const buys = new Set(bar.buy_imbalance.map((p) => Math.floor(p / (data.step * k) + 1e-9)));
+        const sells = new Set(bar.sell_imbalance.map((p) => Math.floor(p / (data.step * k) + 1e-9)));
+        // body strip on the left edge
+        ctx.fillStyle = tone;
+        ctx.fillRect(left - 5, y(Math.max(o, cl)), 3, Math.max(1, Math.abs(y(o) - y(cl))));
+        ctx.fillRect(left - 4, y(h), 1, y(l) - y(h));
+        ctx.font = `${Math.min(11, Math.max(9, rowH - 3))}px ui-monospace, Consolas, monospace`;
+        for (const row of levels) {
+          const [p, bid, ask] = row;
+          const top = y(p + data.step * k), hgt = Math.max(1, rowH - 1);
+          ctx.globalAlpha = 0.12 + 0.55 * (bid / most);
+          ctx.fillStyle = C.down; ctx.fillRect(left, top, width / 2, hgt);
+          ctx.globalAlpha = 0.12 + 0.55 * (ask / most);
+          ctx.fillStyle = C.up; ctx.fillRect(left + width / 2, top, width / 2, hgt);
+          ctx.globalAlpha = 1;
+          if (row === poc) { ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5; ctx.strokeRect(left + 0.5, top + 0.5, width - 1, hgt - 1); }
+          if (rowH >= 11 && bw >= 64) {
+            const g = Math.floor(p / (data.step * k) + 1e-9);
+            ctx.textAlign = "right"; ctx.fillStyle = sells.has(g) ? "#ff8a80" : C.text;
+            ctx.font = `${sells.has(g) ? "700 " : ""}${Math.min(11, Math.max(9, rowH - 3))}px ui-monospace, Consolas, monospace`;
+            ctx.fillText(short(bid), left + width / 2 - 3, top + hgt / 2);
+            ctx.textAlign = "left"; ctx.fillStyle = buys.has(g) ? "#7ff0b6" : C.text;
+            ctx.font = `${buys.has(g) ? "700 " : ""}${Math.min(11, Math.max(9, rowH - 3))}px ui-monospace, Consolas, monospace`;
+            ctx.fillText(short(ask), left + width / 2 + 3, top + hgt / 2);
+          }
+        }
+      } else {
+        const bodyW = Math.max(1, Math.min(bw * 0.7, bw - 2));
+        ctx.fillStyle = tone;
+        ctx.fillRect(Math.round(cx(i)), y(h), 1, Math.max(1, y(l) - y(h)));
+        ctx.fillRect(cx(i) - bodyW / 2, y(Math.max(o, cl)), bodyW, Math.max(1, Math.abs(y(o) - y(cl))));
+      }
+    }
+
+    // what the traders did and hold here
+    const fills = state.messages.filter((m) => m.topic === "fill" && m.data.instrument_key === key && m.ts >= candles[from][0]);
+    const barOf = (ts) => { let a = 0, b = n - 1; while (a < b) { const mid = (a + b + 1) >> 1; if (candles[mid][0] <= ts) a = mid; else b = mid - 1; } return a; };
+    for (const f of fills) {
+      const i = barOf(f.ts), buy = f.data.side === "buy";
+      const px = cx(i), py = buy ? y(candles[i][3]) + 12 : y(candles[i][2]) - 12;
+      ctx.fillStyle = buy ? C.up : C.down;
+      ctx.beginPath();
+      ctx.moveTo(px, buy ? py - 6 : py + 6); ctx.lineTo(px - 6, buy ? py + 4 : py - 4); ctx.lineTo(px + 6, buy ? py + 4 : py - 4);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    const tag = (py, text, color, ink = "#fff") => {
+      if (py < y0 || py > y1) return;
+      ctx.fillStyle = color; ctx.fillRect(x1, py - 9, AX, 18);
+      ctx.fillStyle = ink; ctx.textAlign = "left"; ctx.font = "11px ui-monospace, Consolas, monospace"; ctx.fillText(text, x1 + 6, py);
+    };
+    const hline = (py, color, dash) => {
+      if (py < y0 || py > y1) return;
+      ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash(dash);
+      ctx.beginPath(); ctx.moveTo(0, Math.round(py) + 0.5); ctx.lineTo(x1, Math.round(py) + 0.5); ctx.stroke(); ctx.setLineDash([]);
+    };
+    for (const b of state.overview?.bots ?? []) {
+      const pos = b.positions?.[key];
+      if (!pos) continue;
+      hline(y(pos.avg_price), C.accent, [6, 4]);
+      ctx.fillStyle = C.accent; ctx.textAlign = "left"; ctx.font = "11px system-ui, sans-serif";
+      ctx.fillText(`${b.name} ${pos.qty > 0 ? "long" : "short"} ${fmt.qty(Math.abs(pos.qty))}`, 8, y(pos.avg_price) - 9);
+      if (pos.stop_price) {
+        hline(y(pos.stop_price), C.down, [2, 4]);
+        ctx.fillStyle = C.down; ctx.fillText(`${b.name} stop`, 8, y(pos.stop_price) - 9);
+        tag(y(pos.stop_price), fmt.price(pos.stop_price), C.down);
+      }
+      tag(y(pos.avg_price), fmt.price(pos.avg_price), C.accent, "#1d1b19");
+    }
+
+    // last price, with time left in the bar
+    const last = candles[n - 1];
+    const lastTone = last[4] >= last[1] ? C.up : C.down;
+    hline(y(last[4]), lastTone, [1, 3]);
+    tag(y(last[4]), fmt.price(last[4]), lastTone);
+    if (data.bar_ms) {
+      const left = Math.max(0, last[0] + data.bar_ms - Date.now());
+      const mm = Math.floor(left / 60000), ss = Math.floor((left % 60000) / 1000);
+      if (y(last[4]) + 18 < y1) { ctx.fillStyle = lastTone; ctx.globalAlpha = 0.75; ctx.fillRect(x1, y(last[4]) + 9, AX, 16); ctx.globalAlpha = 1; ctx.fillStyle = "#fff"; ctx.fillText(`${mm}:${String(ss).padStart(2, "0")}`, x1 + 6, y(last[4]) + 17); }
+    }
+
+    // order-flow table under the chart
+    if (showFlow) {
+      const top = yEnd;
+      const names = ["Volume", "Delta", "Delta %", "Session Δ"];
+      ctx.font = "10.5px ui-monospace, Consolas, monospace";
+      names.forEach((nm, r) => {
+        ctx.fillStyle = C.line; ctx.fillRect(0, top + r * ROW, W, 1);
+        ctx.fillStyle = C.muted; ctx.textAlign = "left"; ctx.fillText(nm, x1 + 6, top + r * ROW + ROW / 2);
+      });
+      let session = 0;
+      const deltas = new Map();
+      for (let i = 0; i < n; i++) { const b = fp[candles[i][0]]; if (b) { session += b.delta; deltas.set(i, session); } }
+      const dmax = Math.max(1e-12, ...[...deltas.keys()].filter((i) => i >= from && i <= to).map((i) => Math.abs(fp[candles[i][0]].delta)));
+      ctx.save(); ctx.beginPath(); ctx.rect(0, top, x1, ROW * 4); ctx.clip();
+      for (let i = from; i <= to; i++) {
+        const b = fp[candles[i][0]];
+        const cells = [[candles[i][5], null], b ? [b.delta, b.delta / dmax] : null, b ? [b.volume ? b.delta / b.volume : 0, b.delta / dmax] : null, b ? [deltas.get(i), deltas.get(i) >= 0 ? 0.35 : -0.35] : null];
+        cells.forEach((cell, r) => {
+          if (!cell) return;
+          const [v, shade] = cell;
+          const yy = top + r * ROW + 1;
+          if (shade != null) { ctx.fillStyle = shade >= 0 ? C.up : C.down; ctx.globalAlpha = 0.12 + 0.5 * Math.min(1, Math.abs(shade)); ctx.fillRect(cx(i) - bw / 2 + 1, yy, bw - 2, ROW - 2); ctx.globalAlpha = 1; }
+          if (bw >= 38) { ctx.fillStyle = C.text; ctx.textAlign = "center"; ctx.fillText(r === 2 ? `${(v * 100).toFixed(0)}%` : short(v), cx(i), yy + ROW / 2 - 1); }
+        });
+      }
+      ctx.restore();
+    }
+
+    // crosshair and the readout of the bar under it
+    const readout = $("#tm-ohlc", el);
+    if (mouse.inside && mouse.x < x1 && mouse.y < yEnd) {
+      ctx.strokeStyle = C.muted; ctx.setLineDash([3, 4]); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(Math.round(mouse.x) + 0.5, y0); ctx.lineTo(Math.round(mouse.x) + 0.5, yEnd); ctx.moveTo(0, Math.round(mouse.y) + 0.5); ctx.lineTo(x1, Math.round(mouse.y) + 0.5); ctx.stroke(); ctx.setLineDash([]);
+      if (mouse.y <= y1) tag(mouse.y, fmt.price(priceAt(mouse.y)), C.raised, C.text);
+      const i = Math.max(from, Math.min(to, Math.round(right - (x1 - gap - mouse.x) / bw + 0.5)));
+      const [ts, o, h, l, cl, v] = candles[i], b = fp[ts];
+      const here = fills.filter((f) => barOf(f.ts) === i).map((f) => `${esc(bot(f.data.bot_id ?? f.data.bot)?.name ?? "")} ${f.data.side === "buy" ? "bought" : "sold"} at ${fmt.price(f.data.price)}`);
+      readout.innerHTML = `<span class="muted">${fmt.day(ts)}</span> O <b>${fmt.price(o)}</b> H <b>${fmt.price(h)}</b> L <b>${fmt.price(l)}</b> C <b class="${fmt.tone(cl - o)}">${fmt.price(cl)}</b> V <b>${short(v)}</b>${b ? ` Δ <b class="${fmt.tone(b.delta)}">${short(b.delta)}</b> POC <b>${fmt.price(b.poc)}</b>` : ""}${here.length ? ` · ${here.join(", ")}` : ""}`;
+    } else {
+      const [ts, o, , , cl] = last;
+      readout.innerHTML = `<b>${esc(sym(key))}</b> <span class="${fmt.tone(cl - o)}">${fmt.price(cl)}</span> <span class="muted">${data.timeframe} · bar opened ${fmt.clock(ts)}</span>`;
+    }
+  };
+
+  // ---------------------------------------------------------------- input
+  cv.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    view.barW = Math.min(160, Math.max(3, view.barW * Math.pow(1.0015, -e.deltaY)));
+    draw();
+  }, { passive: false });
+  cv.addEventListener("pointerdown", (e) => { mouse.drag = { x: e.clientX, offset: view.offset }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointerup", () => { mouse.drag = null; });
+  cv.addEventListener("pointermove", (e) => {
+    const r = cv.getBoundingClientRect();
+    Object.assign(mouse, { x: e.clientX - r.left, y: e.clientY - r.top, inside: true });
+    if (mouse.drag) view.offset = Math.max(0, Math.min((data?.candles.length ?? 0) - 10, mouse.drag.offset + (e.clientX - mouse.drag.x) / view.barW));
+    draw();
+  });
+  cv.addEventListener("pointerleave", () => { mouse.inside = false; draw(); });
+  cv.addEventListener("dblclick", () => { view.offset = 0; draw(); });
+  $("#tm-key", el).addEventListener("change", (e) => { location.hash = `#/terminal?key=${encodeURIComponent(e.target.value)}${tf ? `&tf=${tf}` : ""}`; });
+  $("#tm-tf", el).addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-tf]");
+    if (!b || b.dataset.tf === tf) return;
+    tf = b.dataset.tf;
+    history.replaceState(null, "", `#/terminal?key=${encodeURIComponent(key)}&tf=${tf}`);
+    view.offset = 0;
+    data = null;
+    fetchData();
+  });
+  $("#tm-mode", el).addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-mode]");
+    if (!b) return;
+    mode = b.dataset.mode;
+    local.set("termMode", mode);
+    view.barW = mode === "footprint" ? Math.max(view.barW, 84) : 14;
+    paintModes();
+    draw();
+  });
+  if (mode === "footprint") view.barW = 84;
+
+  const resize = new ResizeObserver(draw);
+  resize.observe(cv);
+  const fast = setInterval(fetchData, 2000);
+  const clock = setInterval(() => { if (!mouse.inside) draw(); }, 1000); // the bar countdown
+  status();
+  fetchData();
+  return { dispose: () => { clearInterval(fast); clearInterval(clock); resize.disconnect(); } };
+}
+
 // ------------------------------------------------------------------ router
 
 let current = null;
@@ -1674,6 +2076,7 @@ async function route() {
   if (!parts.length) view = views.chair(fresh);
   else if (parts[0] === "agent" && parts[1]) view = await views.agent(fresh, parts[1]);
   else if (parts[0] === "markets") view = views.markets(fresh);
+  else if (parts[0] === "terminal") view = terminalView(fresh, new URLSearchParams(query));
   else if (parts[0] === "activity") view = views.activity(fresh);
   else if (parts[0] === "backtest") view = await views.backtest(fresh, new URLSearchParams(query));
   else if (parts[0] === "accounts" && parts[1] === "new") view = views.connect(fresh);

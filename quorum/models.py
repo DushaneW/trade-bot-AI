@@ -55,6 +55,16 @@ class Candle:
 
 
 @dataclass
+class Trade:
+    """One public trade on the exchange's tape."""
+    ts: int
+    price: float
+    qty: float
+    buy: bool   # the aggressor bought (lifted the ask); False: sold into the bid
+    id: str = ""
+
+
+@dataclass
 class Signal:
     """A message an analyst publishes on the bus.
 

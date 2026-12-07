@@ -320,6 +320,15 @@ def create_app(data_dir: Path | None = None, strategies_dir: Path | None = None)
     def equity(bot_id: str = "__all__") -> list:
         return engine.store.equity(bot_id)
 
+    @app.get("/api/terminal")
+    async def terminal(key: str, tf: str | None = None) -> dict:
+        try:
+            return await engine.terminal(key, tf)
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(404, f"No such market: {key}") from exc
+        except Exception as exc:
+            raise HTTPException(502, f"The exchange did not answer: {exc}") from exc
+
     @app.get("/api/series")
     def series(key: str) -> list[float]:
         return engine.candles(key)
