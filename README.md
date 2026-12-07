@@ -197,8 +197,8 @@ reliably wrong only gets a small vote, but it still pulls the wrong way. So ever
 learning model (an online logistic regression) that watches what all the analysts said and what the price did
 next, and works out how to combine them. It can learn that two analysts agreeing means more than either alone, or
 that one should be read backwards. Its own calls are scored like an analyst's, and it only gets a say in the vote
-once it has proven itself on that market, at most 60%. The Markets page shows how much of the vote each market's
-model has earned so far.
+once it has proven itself on that market, at most 60%. The Market intelligence page shows how much of the vote each
+market's model has earned so far, next to the price, the market's state and every analyst's latest call.
 
 **Traders learn from their own results too.** After five closed trades, a trader on a good run buys up to 25%
 more per entry and one on a bad run up to 25% less; three losses in a row always slow it down. Each trader's page

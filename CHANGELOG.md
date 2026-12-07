@@ -16,6 +16,11 @@ What changed for the people running Quorum. Newest first.
 - **Twenty more crypto exchanges:** Bybit EU, Gate EU, OKX EEA, OKX US, Coinbase Exchange, WhiteBIT, Bitrue,
   BigONE, Poloniex, XT.com, Upbit, BtcTurk, Bitso, CEX.IO, One Trading, Bit2Me, HollaEx, DigiFinex, Tokocrypto
   and Luno. Setup asks for a passphrase exactly where the exchange needs one.
+- **Market intelligence** replaces the Markets page: per market a price chart, its state (volatility, memory,
+  drift, jumps), the council's vote and every analyst's latest call, strongest first. A call lights up when the
+  analyst changes its mind.
+- **Charts you can read.** Equity and backtest charts fill under the line, draw themselves in once, mark the
+  latest value and show the value and time under the cursor. Prices and figures flash green or red as they move.
 - **Market state before any rule.** Each market's volatility, memory (variance ratio), drift (Kalman slope),
   jumps and impact are measured on every candle, decorrelated, and turned into a regime: trend, revert, noise or
   shock. A Wasserstein distance flags a changed return distribution. See docs/market-state.md.

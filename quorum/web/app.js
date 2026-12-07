@@ -130,6 +130,9 @@ function installGradients() {
   const defs = [...colors].map((c) => `
     <linearGradient id="qg-${c.slice(1)}" x1="0" y1="0" x2=".35" y2="1">
       <stop offset="0" stop-color="${shade(c, 0.28)}"/><stop offset=".55" stop-color="${c}"/><stop offset="1" stop-color="${shade(c, -0.18)}"/>
+    </linearGradient>`).join("") + ["up", "down", "accent"].map((t) => `
+    <linearGradient id="qa-${t}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" style="stop-color:var(--${t});stop-opacity:.28"/><stop offset="1" style="stop-color:var(--${t});stop-opacity:0"/>
     </linearGradient>`).join("");
   // One clip path per shape keeps the shine and cheeks inside the body on diamonds and clouds.
   const clips = Object.entries(SHAPE).map(([name, path]) => `<clipPath id="qk-${name}">${path}</clipPath>`).join("");
@@ -519,7 +522,7 @@ $("#search").addEventListener("input", renderSide);
 
 // ------------------------------------------------------------------ tabs
 
-const PAGE_TITLES = { markets: "Markets", activity: "Activity", backtest: "Backtest", accounts: "Accounts", settings: "Settings", new: "New bot" };
+const PAGE_TITLES = { markets: "Market intelligence", activity: "Activity", backtest: "Backtest", accounts: "Accounts", settings: "Settings", new: "New bot" };
 
 function renderTabs() {
   // (Re)drawn only when the set of tabs changes; the council button on the right updates on its own.
@@ -873,7 +876,13 @@ const views = {
            ["Fees paid", fmt.money(b.fees)], ["Form", `<span title="Entry size from its last closed trades" class="${b.form > 1 ? "up" : b.form < 1 ? "down" : ""}">${b.form.toFixed(2)}×</span>`]]
         : [["Right", `${Math.round(b.reputation.accuracy * 100)}%`], ["Vote weight", `${b.reputation.weight.toFixed(2)}×`],
            ["Scored calls", b.reputation.calls], ["Watching", `${b.symbols.length} markets`]];
-      $("#figs", el).innerHTML = f.map(([k, v]) => `<div class="fig"><small>${k}</small><b>${v}</b></div>`).join("");
+      const before = new Map($$(".fig", $("#figs", el)).map((n) => [$("small", n).textContent, $("b", n).textContent]));
+      const number = (text) => Number(String(text).replace(/<[^>]+>/g, "").replace(/[^\d.−-]/g, "").replace("−", "-"));
+      $("#figs", el).innerHTML = f.map(([k, v]) => {
+        const was = before.get(k), now = String(v).replace(/<[^>]+>/g, "");
+        const tick = was == null || was === now ? "" : number(now) > number(was) ? " tick-up" : number(now) < number(was) ? " tick-down" : " changed";
+        return `<div class="fig${tick}"><small>${k}</small><b>${v}</b></div>`;
+      }).join("");
     };
 
     const line = (m) => {
@@ -908,7 +917,7 @@ const views = {
       const b = bot(id) ?? detail;
       const pos = Object.entries(b.positions ?? {});
       return `<div class="card open"><div class="card-head">Equity<span class="meta">${fmt.money(b.equity)} of ${fmt.money(b.budget)}</span></div>
-          <div class="card-body"><div><div class="item" style="grid-template-columns:1fr">${chart(detail.equity_curve, b.budget)}</div></div></div></div>
+          <div class="card-body"><div><div class="item" style="grid-template-columns:1fr">${chart(id, detail.equity_curve, b.budget)}</div></div></div></div>
         ${postmortemCard(review)}
         ${edgeCard(b.edge, "Is there an edge?")}
         ${pos.length ? `<div class="card open"><div class="card-head">Open positions<span class="meta">${pos.length}</span></div><div class="card-body"><div>
@@ -994,8 +1003,47 @@ const views = {
   },
 
   markets(el) {
-    el.innerHTML = `<div class="page"><h1>Markets</h1><p>Every market a bot watches, with the council's vote. Each market also has a learned model that works out how to combine the analysts; it gets a say only once its own calls have proven right there.</p><div class="list" id="mk"></div></div>`;
-    let busy = false;
+    el.innerHTML = `<div class="page"><h1>Market intelligence</h1><p>What each watched market is doing and what every analyst says about it. The council weighs those calls by each analyst's record; a learned model per market gets a say once its own calls have proven right there.</p><div id="mk"></div></div>`;
+    let busy = false, shown = "";
+    const said = new Map(); // market|analyst -> last direction shown, so only a changed mind lights up
+
+    const lean = (d) => `left:${d >= 0 ? 50 : 50 + d * 50}%;width:${Math.abs(d) * 50}%;background:${d >= 0 ? "var(--up)" : "var(--down)"}`;
+    const change = (closes) => (closes.length > 1 ? closes.at(-1) / closes[0] - 1 : 0);
+    const head = (k, m, closes) => `<span class="num" data-v="${m.price}">${fmt.price(m.price)}</span>
+      <span class="${fmt.tone(change(closes))}">${fmt.pct(change(closes))}</span>
+      <span class="chip regime-${m.state?.regime ?? "none"}">${esc(REGIME_LABEL[m.state?.regime] ?? "Measuring")}</span>`;
+    const gauges = (st) => !st ? `<div class="gauge wide"><small>Market state</small><b>Needs 300 closed candles</b></div>` : [
+      ["Volatility", `${(st.sigma * 100).toFixed(2)}%`, `${Math.exp(st.vol).toFixed(1)}× normal per bar`],
+      ["Memory", st.hurst.toFixed(2), st.hurst > 0.55 ? "moves persist" : st.hurst < 0.45 ? "moves snap back" : "close to random"],
+      ["Drift", `${st.drift >= 0 ? "+" : "−"}${Math.abs(st.drift).toFixed(1)} t`, Math.abs(st.drift) > 2 ? "a real slope" : "within noise"],
+      ["Jumps", `${Math.exp(st.tails).toFixed(1)}×`, st.shift > 0.3 ? "distribution has shifted" : "against a Gaussian"],
+    ].map(([k, v, sub]) => `<div class="gauge"><small>${k}</small><b>${v}</b><small>${sub}</small></div>`).join("");
+    const vote = (m) => {
+      const d = Math.max(-1, Math.min(1, m.direction));
+      return `<div class="vote"><div><b>Council ${fmt.dir(d)}</b><small>${m.voices} analysts${m.risk_off > 0.3 ? ` · risk warnings ${Math.round(m.risk_off * 100)}%` : ""}</small></div>
+        <div class="lean big" title="Council vote ${fmt.dir(d)}"><span style="${lean(d)}"></span></div>
+        <small>${learnedNote(m)}</small></div>`;
+    };
+    const calls = (k) => {
+      const latest = new Map();
+      for (const msg of state.messages) if (msg.topic === "signal" && msg.data.instrument_key === k) latest.set(msg.data.source, msg);
+      const rows = [...latest.values()].sort((a, b) => Math.abs(b.data.direction) * b.data.confidence - Math.abs(a.data.direction) * a.data.confidence);
+      if (!rows.length) return `<div class="item" style="grid-template-columns:1fr"><span class="muted">No analyst has called this market yet.</span></div>`;
+      return rows.map((msg) => {
+        const d = msg.data, who = bot(d.source), dir = Math.max(-1, Math.min(1, d.direction));
+        const was = said.get(`${k}|${d.source}`);
+        said.set(`${k}|${d.source}`, dir);
+        const turned = was != null && (Math.sign(was) !== Math.sign(dir) || Math.abs(dir - was) >= 0.25);
+        // A risk analyst votes on calm against danger, not on direction: -1 means get out of the way.
+        const risk = d.kind === "risk";
+        const reading = risk ? `<span class="tag ${dir < 0 ? "bad" : dir > 0 ? "ok" : ""}">${dir < 0 ? "risk-off" : "calm"}</span>`
+          : `<div class="lean" title="${fmt.dir(dir)}"><span style="${lean(dir)}"></span></div>`;
+        return `<div class="call${turned ? " fresh" : ""}">${who ? avatar(who, "s") : "<span></span>"}
+          <div><b>${esc(d.bot_name ?? who?.name ?? "")}</b> <span class="muted">${esc(d.note)}</span></div>
+          ${reading}<span class="num ${risk ? "muted" : fmt.tone(dir)}">${risk ? "" : fmt.dir(dir)}</span><span class="muted">${Math.round(d.confidence * 100)}% · ${fmt.clock(msg.ts)}</span></div>`;
+      }).join("");
+    };
+
     const update = async () => {
       if (busy) return;
       busy = true;
@@ -1003,16 +1051,43 @@ const views = {
       const keys = Object.keys(ms);
       const closes = await Promise.all(keys.map((k) => api(`/api/series?key=${encodeURIComponent(k)}`).catch(() => [])));
       busy = false;
-      $("#mk", el).innerHTML = keys.length ? keys.map((k, i) => {
-        const m = ms[k], d = Math.max(-1, Math.min(1, m.direction));
-        return `<div class="list-row market-row"><div><b>${esc(sym(k))}</b> <span class="num">${fmt.price(m.price)}</span>
-            <small>${esc(account(k.split(":")[0])?.name ?? "")} · ${m.voices} analysts · vote ${fmt.dir(d)}${m.risk_off > 0.3 ? ` · risk warnings ${Math.round(m.risk_off * 100)}%` : ""}</small>
-            <small>${stateNote(m.state)}</small>
-            <small>${learnedNote(m)}</small></div>
-          ${spark(closes[i])}
-          <div class="lean" title="Council vote ${fmt.dir(d)}"><span style="left:${d >= 0 ? 50 : 50 + d * 50}%;width:${Math.abs(d) * 50}%;background:${d >= 0 ? "var(--up)" : "var(--down)"}"></span></div></div>`;
-      }).join("") : `<div class="empty">No market is watched yet.</div>`;
+      const box = $("#mk", el);
+      const chartOf = (k, i) => (closes[i].length > 1
+        ? plot({ key: `px:${k}`, height: 150, format: fmt.price, label: `${sym(k)} price`,
+                 series: [{ name: "Price", values: closes[i], tone: change(closes[i]) >= 0 ? "up" : "down" }] })
+        : `<span class="muted">The chart appears once candles arrive.</span>`);
+      if (keys.join() === shown && keys.length) {
+        // Same markets as last time: patch each card in place so the bars slide and prices can flash.
+        keys.forEach((k, i) => {
+          const card = box.children[i], m = ms[k];
+          const price = $(".num", card), was = Number(price.dataset.v);
+          $(".intel-head", card).innerHTML = head(k, m, closes[i]);
+          if (m.price !== was) replay($(".num", card), m.price > was ? "tick-up" : "tick-down");
+          if (!card.matches(":has(.plot.hover)")) $(".intel-chart", card).innerHTML = chartOf(k, i);
+          $(".gauges", card).innerHTML = gauges(m.state);
+          const bar = $(".vote .lean span", card);
+          bar.style.cssText = lean(Math.max(-1, Math.min(1, m.direction)));
+          $(".vote b", card).textContent = `Council ${fmt.dir(Math.max(-1, Math.min(1, m.direction)))}`;
+          $$(".vote small", card).forEach((n, j) => { n.innerHTML = j ? learnedNote(m) : `${m.voices} analysts${m.risk_off > 0.3 ? ` · risk warnings ${Math.round(m.risk_off * 100)}%` : ""}`; });
+          $(".calls-list", card).innerHTML = calls(k);
+        });
+        return;
+      }
+      shown = keys.join();
+      box.innerHTML = keys.length ? keys.map((k, i) => `<section class="intel">
+          <header><h2>${esc(sym(k))}</h2><div class="intel-head">${head(k, ms[k], closes[i])}</div>
+            <small>${esc(account(k.split(":")[0])?.name ?? "")}</small></header>
+          <div class="intel-chart">${chartOf(k, i)}</div>
+          <div class="gauges">${gauges(ms[k].state)}</div>
+          ${vote(ms[k])}
+          <div class="card open"><div class="card-head">Analyst calls<span class="meta">strongest first</span></div>
+            <div class="card-body"><div class="calls-list">${calls(k)}</div></div></div>
+        </section>`).join("") : `<div class="empty">No market is watched yet.</div>`;
     };
+    el.addEventListener("click", (e) => {
+      const h = e.target.closest(".intel .card-head");
+      if (h) h.parentElement.classList.toggle("open");
+    });
     update();
     return { update };
   },
@@ -1500,36 +1575,79 @@ function statusTag(a) {
   return `<span class="tag ok">ready</span>`;
 }
 
-function spark(values) {
-  if (values.length < 2) return `<span></span>`;
-  const w = 140, h = 34, lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
-  const path = values.map((v, i) => `${i ? "L" : "M"}${((i / (values.length - 1)) * w).toFixed(1)},${(h - 2 - ((v - lo) / span) * (h - 4)).toFixed(1)}`).join("");
-  const col = values.at(-1) >= values[0] ? "var(--up)" : "var(--down)";
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${path}" fill="none" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+// ------------------------------------------------------------------ charts
+
+// The SVG stretches to its box, so whatever has to stay round (the end dot, the hover readout) is HTML laid over
+// it in percentages. A chart reveals itself only the first time its key is seen: the markets page re-renders
+// every few seconds and would otherwise replay the reveal on each refresh.
+const drawnPlots = new Set();
+const plots = new Map();
+
+function plot({ key, series, baseline = null, height = 160, label = "", format = fmt.money, ts = null }) {
+  const main = series[0].values, n = main.length;
+  const w = 1000, h = height, pad = 12;
+  const all = series.flatMap((s) => s.values).concat(baseline ?? []);
+  const lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
+  const x = (i, len) => (i / (len - 1)) * w;
+  const y = (v) => h - pad - ((v - lo) / span) * (h - 2 * pad);
+  const line = (vs) => vs.map((v, i) => `${i ? "L" : "M"}${x(i, vs.length).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  const tone = series[0].tone;
+  const first = !drawnPlots.has(key);
+  drawnPlots.add(key);
+  plots.set(key, { n, h, y, ts, format, series });
+
+  const base = baseline == null ? "" : `<line class="base" x1="0" x2="${w}" y1="${y(baseline).toFixed(1)}" y2="${y(baseline).toFixed(1)}"/>`;
+  const area = `<path class="area" d="${line(main)}L${w},${h}L0,${h}Z" fill="url(#qa-${tone})"/>`;
+  const lines = series.map((s) => `<path class="ln" d="${line(s.values)}" stroke="var(--${s.tone})" stroke-width="${s.width ?? 2}"/>`).reverse().join("");
+  const pct = (v) => `${((y(v) / h) * 100).toFixed(2)}%`;
+  return `<div class="plot${first ? " draw" : ""}" data-plot="${esc(key)}" style="height:${height}px;--c:var(--${tone})"${label ? ` role="img" aria-label="${esc(label)}"` : ' aria-hidden="true"'}>
+    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${base}${area}${lines}</svg>
+    ${baseline == null ? "" : `<span class="plot-base" style="top:${pct(baseline)}">${format(baseline)}</span>`}
+    <i class="plot-dot" style="top:${pct(main.at(-1))}"></i>
+    <i class="plot-cursor"></i><i class="plot-hover"></i><div class="plot-tip"></div></div>`;
+}
+
+let hoveredPlot = null;
+
+function readPlot(e) {
+  const box = e.target.closest?.(".plot") ?? null;
+  if (hoveredPlot && hoveredPlot !== box) hoveredPlot.classList.remove("hover");
+  hoveredPlot = box;
+  const p = box && plots.get(box.dataset.plot);
+  if (!p) return;
+  const r = box.getBoundingClientRect();
+  const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  const i = Math.round(f * (p.n - 1));
+  box.style.setProperty("--cx", `${((i / (p.n - 1)) * 100).toFixed(2)}%`);
+  box.style.setProperty("--cy", `${((p.y(p.series[0].values[i]) / p.h) * 100).toFixed(2)}%`);
+  const rows = p.series.filter((s) => s.values[i] != null)
+    .map((s) => `<span><i style="background:var(--${s.tone})"></i>${s.name ? `${esc(s.name)} ` : ""}<b>${p.format(s.values[i])}</b></span>`);
+  const tip = $(".plot-tip", box);
+  tip.innerHTML = `${p.ts ? `<small>${fmt.day(p.ts[i])}</small>` : ""}${rows.join("")}`;
+  tip.classList.toggle("flip", f > 0.62);
+  box.classList.add("hover");
 }
 
 function compareChart(curve, hold, baseline) {
   if (curve.length < 2) return "";
-  const w = 800, h = 220, all = [...curve.map((p) => p[1]), ...hold.map((p) => p[1]), baseline];
-  const lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
-  const y = (v) => h - 10 - ((v - lo) / span) * (h - 20);
-  const line = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${((i / (pts.length - 1)) * w).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
-  return `<svg class="chart" style="height:220px" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Strategy equity against buy and hold">
-    <line x1="0" x2="${w}" y1="${y(baseline)}" y2="${y(baseline)}" stroke="var(--line)" stroke-dasharray="4 5" vector-effect="non-scaling-stroke"/>
-    <path d="${line(hold)}" fill="none" stroke="var(--faint)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
-    <path d="${line(curve)}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+  drawnPlots.delete("backtest"); // each run is new, even with the same settings
+  return plot({ key: "backtest", height: 220, baseline, ts: curve.map((p) => p[0]), label: "Strategy equity against buy and hold",
+    series: [{ name: "Strategy", values: curve.map((p) => p[1]), tone: "accent" },
+             { name: "Hold", values: hold.map((p) => p[1]), tone: "faint", width: 1.5 }] });
 }
 
-function chart(points, baseline) {
+function chart(key, points, baseline) {
   if (points.length < 2) return `<span class="muted">The curve appears after the first minute.</span>`;
-  const w = 600, h = 160, v = points.map((p) => p[1]);
-  const lo = Math.min(...v, baseline), hi = Math.max(...v, baseline), span = hi - lo || 1;
-  const y = (x) => h - 8 - ((x - lo) / span) * (h - 16);
-  const path = v.map((x, i) => `${i ? "L" : "M"}${((i / (v.length - 1)) * w).toFixed(1)},${y(x).toFixed(1)}`).join("");
-  const col = v.at(-1) >= baseline ? "var(--up)" : "var(--down)";
-  return `<svg class="chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Equity over time">
-    <line x1="0" x2="${w}" y1="${y(baseline)}" y2="${y(baseline)}" stroke="var(--line)" stroke-dasharray="4 5" vector-effect="non-scaling-stroke"/>
-    <path d="${path}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+  const values = points.map((p) => p[1]);
+  return plot({ key: `eq:${key}`, baseline, ts: points.map((p) => p[0]), label: "Equity over time",
+    series: [{ values, tone: values.at(-1) >= baseline ? "up" : "down" }] });
+}
+
+// Re-add a class so its animation plays again on an element that stays in the page.
+function replay(node, cls) {
+  node.classList.remove(cls);
+  void node.offsetWidth;
+  node.classList.add(cls);
 }
 
 // ------------------------------------------------------------------ router
@@ -1540,6 +1658,8 @@ async function route() {
   current?.dispose?.();
   current = null;
   listeners.clear();
+  drawnPlots.clear();
+  plots.clear();
   $("#side").classList.remove("open");
   $("#scrim").classList.remove("on");
   const [path, query] = (location.hash.slice(1) || "/").split("?");
@@ -1570,6 +1690,7 @@ async function route() {
 
 async function boot() {
   installGradients();
+  document.addEventListener("pointermove", readPlot);
   onMsg.add(hearCritters);
   renderRail();
   [state.catalog, state.messages, state.chat] = await Promise.all([api("/api/catalog"), api("/api/messages?limit=3000"), api("/api/chat?limit=150")]);
