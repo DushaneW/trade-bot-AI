@@ -54,6 +54,20 @@ KEY_HELP = {
 }
 
 
+QUOTES = ("USDT", "USDC", "USD", "EUR")
+
+
+def listed_pairs(suggested: list[str], markets) -> list[str]:
+    """For each suggested coin, the first pair the exchange lists: BTC/USDT on Binance, BTC/EUR on Bitvavo."""
+    out = []
+    for pair in suggested:
+        base = pair.split("/")[0]
+        found = next((f"{base}/{q}" for q in QUOTES if f"{base}/{q}" in markets), None)
+        if found:
+            out.append(found)
+    return out
+
+
 class Onboarding:
     def __init__(self, lead: Lead, engine: Engine, store: Store) -> None:
         self.lead, self.engine, self.store = lead, engine, store
@@ -178,9 +192,8 @@ class Onboarding:
     def _available(self, acc) -> list[str]:
         suggested = SUGGESTED_MARKETS[acc.record["market"]]
         markets = getattr(getattr(acc.connector, "ex", None), "markets", None)
-        if markets:  # crypto: keep only pairs this exchange actually lists
-            listed = [m for m in suggested if m in markets]
-            return listed or suggested
+        if markets:  # crypto: offer pairs this exchange really lists, in the quote currency it uses
+            return listed_pairs(suggested, markets) or suggested
         return suggested
 
     # ------------------------------------------------------------------ answers

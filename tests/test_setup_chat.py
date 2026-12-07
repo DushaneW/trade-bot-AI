@@ -193,3 +193,12 @@ async def test_questions_are_matched_to_the_markets_they_name(lead, engine):
     assert found("eth and sol, buy or wait") == ["ETH/USDT", "SOL/USDT"]
     assert found("how is usdt doing") == []  # the quote currency names no market
     assert found("tell me about the weather") == []
+
+
+def test_markets_are_offered_in_the_quote_currency_the_exchange_uses():
+    from quorum.onboarding import listed_pairs
+
+    suggested = ["BTC/USDT", "ETH/USDT", "DOGE/USDT"]
+    assert listed_pairs(suggested, {"BTC/USDT", "ETH/USDT"}) == ["BTC/USDT", "ETH/USDT"]
+    assert listed_pairs(suggested, {"BTC/EUR", "ETH/EUR", "BTC/USD"}) == ["BTC/USD", "ETH/EUR"]
+    assert listed_pairs(suggested, {"XRP/EUR"}) == []
