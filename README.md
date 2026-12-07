@@ -406,8 +406,8 @@ listen on the network without a password.
 | **US stocks** | Alpaca | Free practice accounts |
 | **Forex** | OANDA | Free practice accounts |
 
-Backup stops on the exchange work everywhere except Bitstamp, whose API has no stop orders; there the trader's
-own stop loss does the job while Quorum runs. Exchanges that trade against euros or dollars (Bitvavo, Gemini,
+Backup stops on the exchange work everywhere except Bitstamp, Crypto.com, Gemini and BingX, where ccxt cannot
+place stop orders; there the trader's own stop loss does the job while Quorum runs. Exchanges that trade against euros or dollars (Bitvavo, Gemini,
 Bitstamp) are offered BTC/EUR or BTC/USD in setup instead of USDT pairs. Funding and open interest need the
 exchange to list a perpetual future for the pair; where it doesn't, Carry and Crowd stay quiet.
 

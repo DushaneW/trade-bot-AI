@@ -102,3 +102,19 @@ async def test_brokers_build_without_touching_the_network():
     finally:
         await alpaca.close()
         await oanda.close()
+
+
+# ccxt has no stop orders for these, so their positions rely on the trader's own stop (README says so).
+NO_EXCHANGE_STOPS = {"bitstamp", "cryptocom", "gemini", "bingx"}
+
+
+async def test_every_crypto_venue_builds_and_reports_stop_support():
+    from quorum.connectors import VENUES
+    from quorum.connectors.crypto import CryptoConnector
+
+    for venue in VENUES["crypto"]:
+        conn = CryptoConnector(venue, "key", "secret", password="pass", sandbox=False)
+        try:
+            assert conn.supports_stops == (venue not in NO_EXCHANGE_STOPS), venue
+        finally:
+            await conn.close()
