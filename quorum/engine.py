@@ -204,7 +204,7 @@ class Engine:
         if not any(b.is_trader for b in self.bots.values()):
             raise ConfigError("There is no team yet. Finish the setup with the Chair first")
         self.running = True
-        self.risk.halted = False
+        self._release_kill_switch()
         self.store.set_setting("council_running", True)
         self.bus.publish("council", {"running": True})
 
@@ -483,14 +483,20 @@ class Engine:
     # ------------------------------------------------------------------ kill switch
 
     async def halt(self, on: bool, flatten: bool = False, reason: str = "Owner") -> None:
-        self.risk.halted = on
-        if not on:  # a resume starts the breaker's count afresh; the old burst must not trip it again at once
-            self._orders.clear()
-            self._failures.clear()
+        if on:
+            self.risk.halted = True
+        else:
+            self._release_kill_switch()
         if on and flatten:
             for bot in self.bots.values():
                 await self.close_positions(bot.id, "Kill switch")
         self.bus.publish("halt", {"on": on, "flatten": flatten, "reason": reason if on else None})
+
+    def _release_kill_switch(self) -> None:
+        """Lift the kill switch and start the breaker's count afresh, so the old burst does not trip it again."""
+        self.risk.halted = False
+        self._orders.clear()
+        self._failures.clear()
 
     def _tail_room(self, bot: BotRuntime, key: str, side: Side, money: float, equity: float) -> float | None:
         """Exposure the tail-loss budget (the daily loss allowance) still allows in `key`."""

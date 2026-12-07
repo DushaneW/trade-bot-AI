@@ -123,6 +123,18 @@ async def test_resuming_after_a_breaker_trip_lets_the_next_order_through(team, m
     assert not engine.risk.halted and rider.ledger.position(key).is_open
 
 
+async def test_starting_the_council_after_a_breaker_trip_also_clears_the_count(team, monkeypatch):
+    engine, acc = team
+    rider = next(b for b in engine.bots.values() if b.config["strategy"] == "trend_rider")
+    key = f"{acc.id}:BTC/USDT"
+    engine._failures.extend([time.monotonic()] * 5)
+    await engine.halt(True, reason="Circuit breaker: 5 failed orders in five minutes")
+    await engine.stop_council(close_positions=False)
+    engine.start_council()
+    await engine._execute(rider, key, Side.BUY, 6 / engine.prices[key], "after start")
+    assert not engine.risk.halted and rider.ledger.position(key).is_open
+
+
 async def test_an_exit_stopped_by_the_breaker_keeps_its_exchange_stop(team):
     engine, acc = team
     rider = next(b for b in engine.bots.values() if b.config["strategy"] == "trend_rider")
