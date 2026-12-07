@@ -1029,8 +1029,10 @@ class Engine:
                 price = self.prices.get(key, pos.avg_price)
                 result = (price - pos.avg_price) * pos.qty
                 stop = f", exchange stop at {pos.stop_price:.6g}" if pos.stop_id else ", no exchange stop"
-                lines.append(f"{bot.config['name']}: {pos.qty:.6g} {key.split(':', 1)[1]} bought at "
-                             f"{pos.avg_price:.6g}, now {price:.6g} ({result:+,.2f}){stop}")
+                symbol = key.split(":", 1)[1]
+                held = f"{pos.qty:.6g} {symbol} bought" if pos.qty > 0 else f"short {-pos.qty:.6g} {symbol} sold"
+                lines.append(f"{bot.config['name']}: {held} at {pos.avg_price:.6g}, now {price:.6g} "
+                             f"({result:+,.2f}){stop}")
         return lines
 
     def candles(self, key: str) -> list[float]:

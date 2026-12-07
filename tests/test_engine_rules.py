@@ -146,3 +146,14 @@ async def test_a_failed_order_is_reported_and_the_stop_put_back(team, monkeypatc
     errors = [m["data"]["message"] for m in engine.bus.history if m["topic"] == "error"]
     assert errors[-1] == "Order failed: insufficient balance"
     assert bot.ledger.position(key).is_open and bot.ledger.position(key).stop_id
+
+
+async def test_open_positions_are_described_long_and_short(team):
+    engine, acc = team
+    bot, key = await hold(engine, acc)
+    other = trader(engine, "breakout")
+    other.ledger.position(f"{acc.id}:ETH/USDT").qty = -0.5
+    other.ledger.position(f"{acc.id}:ETH/USDT").avg_price = 3000.0
+    lines = engine.describe_positions()
+    assert any(line.startswith(f"{bot.config['name']}: ") and "BTC/USDT bought at" in line for line in lines)
+    assert any("short 0.5 ETH/USDT sold at 3000" in line for line in lines)
