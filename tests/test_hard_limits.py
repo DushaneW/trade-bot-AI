@@ -102,6 +102,24 @@ async def test_repeated_order_failures_trip_the_kill_switch(team, monkeypatch):
     assert "failed orders" in [m["data"] for m in engine.bus.history if m["topic"] == "halt"][-1]["reason"]
 
 
+async def test_resuming_after_a_breaker_trip_lets_the_next_order_through(team, monkeypatch):
+    engine, acc = team
+    rider = next(b for b in engine.bots.values() if b.config["strategy"] == "trend_rider")
+    key = f"{acc.id}:BTC/USDT"
+    real = acc.connector.market_order
+
+    async def down(*args, **kw):
+        raise ConnectionError("exchange unreachable")
+    monkeypatch.setattr(acc.connector, "market_order", down)
+    for _ in range(5):
+        await engine._execute(rider, key, Side.BUY, 6 / engine.prices[key], "try")
+    assert engine.risk.halted
+    monkeypatch.setattr(acc.connector, "market_order", real)
+    await engine.halt(False)
+    await engine._execute(rider, key, Side.BUY, 6 / engine.prices[key], "after resume")
+    assert not engine.risk.halted and rider.ledger.position(key).is_open
+
+
 async def test_the_chair_explains_a_tripped_breaker(engine):
     from quorum.lead import Lead
 

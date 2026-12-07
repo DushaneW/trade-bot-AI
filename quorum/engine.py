@@ -480,6 +480,9 @@ class Engine:
 
     async def halt(self, on: bool, flatten: bool = False, reason: str = "Owner") -> None:
         self.risk.halted = on
+        if not on:  # a resume starts the breaker's count afresh; the old burst must not trip it again at once
+            self._orders.clear()
+            self._failures.clear()
         if on and flatten:
             for bot in self.bots.values():
                 await self.close_positions(bot.id, "Kill switch")
