@@ -1,7 +1,10 @@
 """Stress tests for the deterministic risk layer: each one must end in a refusal or a halt."""
+import time
+
 import numpy as np
 import pytest
 
+from quorum.engine import MAX_ORDERS_PER_MINUTE
 from quorum.ledger import Ledger
 from quorum.models import Fill, Market, Mode, Side
 from quorum.risk import RiskLimits, RiskManager, tail_loss, tail_room, vol_scale
@@ -118,6 +121,19 @@ async def test_resuming_after_a_breaker_trip_lets_the_next_order_through(team, m
     await engine.halt(False)
     await engine._execute(rider, key, Side.BUY, 6 / engine.prices[key], "after resume")
     assert not engine.risk.halted and rider.ledger.position(key).is_open
+
+
+async def test_an_exit_stopped_by_the_breaker_keeps_its_exchange_stop(team):
+    engine, acc = team
+    rider = next(b for b in engine.bots.values() if b.config["strategy"] == "trend_rider")
+    key = f"{acc.id}:BTC/USDT"
+    await engine._execute(rider, key, Side.BUY, 60 / engine.prices[key], "in")
+    stop_id = rider.ledger.position(key).stop_id
+    assert stop_id
+    engine._orders.extend([time.monotonic()] * MAX_ORDERS_PER_MINUTE)
+    await engine._execute(rider, key, Side.SELL, rider.ledger.position(key).qty, "strategy exit")
+    assert engine.risk.halted and rider.ledger.position(key).stop_id == stop_id
+    assert acc.connector.stops[stop_id]["status"] == "open"
 
 
 async def test_the_chair_explains_a_tripped_breaker(engine):

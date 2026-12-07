@@ -730,6 +730,9 @@ class Engine:
                 return
             verdict_qty, note = verdict.qty, verdict.reason
 
+        # Before touching the resting stop: a tripped breaker must not leave the position unprotected.
+        if await self._circuit_breaker(failed=False) and not force:
+            return
         pos = bot.ledger.position(key)
         reducing = pos.is_open and (pos.qty > 0) == (side == Side.SELL)
         if reducing and pos.stop_id:
@@ -744,8 +747,6 @@ class Engine:
                     return
                 verdict_qty = min(verdict_qty, abs(pos.qty))
 
-        if await self._circuit_breaker(failed=False) and not force:
-            return
         client_id = "q" + uuid.uuid4().hex[:20]  # letters and digits only: some exchanges allow nothing else
         try:
             res = await acc.connector.market_order(symbol, side, acc.connector.normalize_qty(symbol, verdict_qty),
