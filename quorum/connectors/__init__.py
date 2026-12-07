@@ -8,14 +8,17 @@ from .sim import SimConnector
 __all__ = ["Connector", "ExecResult", "KeyCheck", "StopState", "build", "VENUES"]
 
 VENUES = {
-    "crypto": ["binance", "bybit", "okx", "kraken", "coinbase", "kucoin", "bitget", "gate", "mexc"],
+    "crypto": ["binance", "bybit", "okx", "kraken", "coinbase", "kucoin", "bitget", "gate", "mexc",
+               "binanceus", "bitvavo", "bitfinex", "cryptocom", "htx", "gemini", "phemex", "bingx", "bitstamp"],
     "stocks": ["alpaca"],
     "forex": ["oanda"],
 }
 
 VENUE_NAMES = {
     "binance": "Binance", "bybit": "Bybit", "okx": "OKX", "kraken": "Kraken", "coinbase": "Coinbase",
-    "kucoin": "KuCoin", "bitget": "Bitget", "gate": "Gate.io", "mexc": "MEXC", "alpaca": "Alpaca", "oanda": "OANDA",
+    "kucoin": "KuCoin", "bitget": "Bitget", "gate": "Gate.io", "mexc": "MEXC", "binanceus": "Binance US",
+    "bitvavo": "Bitvavo", "bitfinex": "Bitfinex", "cryptocom": "Crypto.com", "htx": "HTX", "gemini": "Gemini",
+    "phemex": "Phemex", "bingx": "BingX", "bitstamp": "Bitstamp", "alpaca": "Alpaca", "oanda": "OANDA",
 }
 
 # Exchanges that need a passphrase alongside key and secret.

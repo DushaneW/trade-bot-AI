@@ -143,7 +143,7 @@ The dashboard lives at `http://127.0.0.1:8420`.
 The first time you open Quorum there are no accounts and no bots. The Chair greets you and asks:
 
 1. **What do you want to trade?** Crypto, US stocks or forex.
-2. **Where is your account?** Binance, Bybit, OKX, Kraken, Coinbase, KuCoin, Bitget, Gate.io or MEXC. Alpaca for stocks, OANDA for forex.
+2. **Where is your account?** Eighteen crypto exchanges, from Binance and Bybit to Bitvavo and Kraken. Alpaca for stocks, OANDA for forex.
 3. **Your API key.** It shows where to create one. The key needs to trade but **must not be able to withdraw**. The Chair checks it with the exchange and shows your free balance. The key is stored encrypted and never appears in the chat.
 4. **Which markets?** Only pairs the exchange really lists.
 5. **How much?** The part of your balance the team may use, say 100 USDT. The rest of your account is never touched. Every trader places real orders, so you confirm that you can lose this money.
@@ -402,12 +402,17 @@ listen on the network without a password.
 
 | | Exchanges and brokers | Practice accounts |
 | --- | --- | --- |
-| **Crypto** | Binance, Bybit, OKX, Kraken, Coinbase, KuCoin, Bitget, Gate.io, MEXC via [ccxt](https://github.com/ccxt/ccxt) | Testnet where the exchange has one |
+| **Crypto** | Binance, Binance US, Bybit, OKX, Kraken, Coinbase, KuCoin, Bitget, Gate.io, MEXC, Bitvavo, Bitfinex, Crypto.com, HTX, Gemini, Phemex, BingX and Bitstamp via [ccxt](https://github.com/ccxt/ccxt) | Testnet where the exchange has one |
 | **US stocks** | Alpaca | Free practice accounts |
 | **Forex** | OANDA | Free practice accounts |
 
-Backup stops on the exchange work on all of them. Funding and open interest need the exchange to list a
-perpetual future for the pair; where it doesn't, Carry and Crowd stay quiet.
+Backup stops on the exchange work everywhere except Bitstamp, whose API has no stop orders; there the trader's
+own stop loss does the job while Quorum runs. Exchanges that trade against euros or dollars (Bitvavo, Gemini,
+Bitstamp) are offered BTC/EUR or BTC/USD in setup instead of USDT pairs. Funding and open interest need the
+exchange to list a perpetual future for the pair; where it doesn't, Carry and Crowd stay quiet.
+
+**What about XTB?** XTB switched off its API (xAPI) on 14 March 2025, so no bot can place orders there any more.
+If XTB brings it back, it will be added.
 
 <br>
 
