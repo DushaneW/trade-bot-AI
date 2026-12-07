@@ -89,6 +89,26 @@ async def test_start_and_already_running(lead, engine):
     assert any(m["text"] == "The council is already running." for m in lead.history(5))
 
 
+async def test_a_question_that_starts_with_a_command_word_is_still_a_question(lead, engine):
+    await finished(lead)
+    await lead.ask("stop")
+    await answer(lead, {"choice": "keep"})
+    await lead.ask("Go through my positions")
+    await lead.ask("Begin with BTC, what do the analysts say?")
+    assert not engine.running
+    await lead.ask("Start trading now!")
+    assert engine.running
+
+
+def test_start_and_stop_words_only_match_whole_commands():
+    from quorum.lead import START_WORDS, STOP_WORDS
+
+    assert all(START_WORDS.match(t) for t in ("start", "Go", "resume trading", "start the council please."))
+    assert not any(START_WORDS.match(t) for t in ("go through my positions", "begin with BTC", "starting soon?"))
+    assert all(STOP_WORDS.match(t) for t in ("stop", "Pause trading", "halt everything!"))
+    assert not STOP_WORDS.match("stop losses: how do they work?")
+
+
 async def test_questions_about_traders_get_a_rule_answer(lead, engine):
     await finished(lead)
     await lead.ask("How are my traders doing?")

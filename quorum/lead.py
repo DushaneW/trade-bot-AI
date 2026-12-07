@@ -38,8 +38,10 @@ log = logging.getLogger(__name__)
 NAME = "Chair"
 DEFAULT_MODEL = "claude-opus-5-5"
 FIRST_BRIEFING_S = 25
-START_WORDS = re.compile(r"^\s*(start|go|begin|resume)\b", re.I)
-STOP_WORDS = re.compile(r"^\s*(stop|pause|halt)\b", re.I)
+# Whole-message commands only: "go through my positions" is a question, not an order to trade.
+_TAIL = r"(\s+(trading|the council|everything|now|please))*\s*[.!]*\s*$"
+START_WORDS = re.compile(r"^\s*(start|go|begin|resume)" + _TAIL, re.I)
+STOP_WORDS = re.compile(r"^\s*(stop|pause|halt)" + _TAIL, re.I)
 REVIEW_QUESTION = re.compile(r"\b(post-?mortem|review|why\b.*\blos\w*|losing)\b", re.I)
 HOLDINGS_QUESTION = re.compile(r"\b(hold|holding|holdings|position|positions|stops?|open trades?)\b", re.I)
 TRADER_QUESTION = re.compile(r"\b(trader|bot|budget|profit|loss|perform|doing|pnl|portfolio|money)", re.I)
