@@ -22,7 +22,7 @@ from .connectors.base import StopState
 from .learning import Council, Reputation, regime_of
 from .ledger import Ledger
 from .models import Fill, Market, Mode, Side, Signal, new_id, now_ms
-from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction
+from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, form
 from .security import Vault, mask
 from .storage import Store
 
@@ -632,7 +632,8 @@ class Engine:
                 if pos.is_open:
                     await self._execute(bot, key, intent.side, abs(pos.qty), intent.reason)
                 continue
-            size = min(max(intent.size, 0) * bot.size_mult * conviction(council.direction), 1)
+            size = min(max(intent.size, 0) * bot.size_mult * conviction(council.direction)
+                       * form(bot.ledger.recent, bot.ledger.budget), 1)
             qty = equity * size / self.prices[key]
             await self._execute(bot, key, intent.side, qty, intent.reason, council=council)
 
@@ -847,7 +848,8 @@ class Engine:
             snap = bot.ledger.snapshot(self.prices)
             view.update(limits=bot.limits.to_dict(), profile=bot.config.get("profile", "balanced"), **snap,
                         pnl=snap["equity"] - snap["budget"],
-                        pnl_pct=(snap["equity"] / snap["budget"] - 1) if snap["budget"] else 0)
+                        pnl_pct=(snap["equity"] / snap["budget"] - 1) if snap["budget"] else 0,
+                        form=form(bot.ledger.recent, bot.ledger.budget))
         else:
             view["reputation"] = self.council.rep(bot.id).to_dict()
             view["trust"] = self.council.profile(bot.id)

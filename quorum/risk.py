@@ -5,6 +5,7 @@ switch before it reaches a broker. Bots cannot bypass this.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
 
 from .ledger import Ledger
@@ -50,6 +51,18 @@ PROFILES: dict[str, dict] = {
 def conviction(direction: float) -> float:
     """Scale an entry by how strongly the council agrees: 0.75x when split, up to 1.25x when unanimous."""
     return 0.75 + 0.5 * min(abs(direction), 1.0)
+
+
+def form(recent: list[float], budget: float) -> float:
+    """Size multiplier from a trader's own last closed trades: up to 1.25x on a good run, down to 0.75x on a
+    bad one, and never above 0.75x right after three losses in a row. Neutral until it has five results."""
+    if len(recent) < 5 or budget <= 0:
+        return 1.0
+    score = sum(recent) / (budget * 0.05)  # results measured against 5% of the budget
+    multiplier = 1 + 0.25 * math.tanh(score)
+    if all(r < 0 for r in recent[-3:]):
+        multiplier = min(multiplier, 0.75)
+    return multiplier
 
 
 @dataclass

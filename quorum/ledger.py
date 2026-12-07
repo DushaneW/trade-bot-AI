@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 
 from .models import Fill, Side
 
+RECENT = 20  # closed trades a trader remembers when judging its own form
+
 
 @dataclass
 class Position:
@@ -35,6 +37,7 @@ class Ledger:
     fees: float = 0.0
     trades: int = 0
     wins: int = 0
+    recent: list[float] = field(default_factory=list)  # results of the last closed trades, newest last
 
     def __post_init__(self) -> None:
         self.cash = self.budget
@@ -79,12 +82,13 @@ class Ledger:
             self.trades += 1
             self.wins += realized > 0
             self.realized += realized
+            self.recent = (self.recent + [realized])[-RECENT:]
         return realized
 
     def to_state(self) -> dict:
         return {
             "budget": self.budget, "cash": self.cash, "realized": self.realized, "fees": self.fees,
-            "trades": self.trades, "wins": self.wins,
+            "trades": self.trades, "wins": self.wins, "recent": self.recent,
             "positions": {k: [p.qty, p.avg_price, p.peak_price, p.stop_id, p.stop_price, p.stop_qty]
                           for k, p in self.positions.items() if p.is_open},
         }
@@ -97,6 +101,7 @@ class Ledger:
         led.fees = float(state.get("fees", 0))
         led.trades = int(state.get("trades", 0))
         led.wins = int(state.get("wins", 0))
+        led.recent = [float(x) for x in state.get("recent", [])]
         led.positions = {k: Position(*v) for k, v in state.get("positions", {}).items()}
         return led
 

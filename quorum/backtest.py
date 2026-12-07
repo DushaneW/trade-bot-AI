@@ -37,7 +37,7 @@ from .bots import ANALYSTS, TRADERS, Consensus, PositionView, Series
 from .learning import Council, regime_of
 from .ledger import Ledger
 from .models import Candle, Fill, Market, Mode, Side, new_id
-from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction
+from .risk import CORRELATED, PROFILES, RiskLimits, RiskManager, conviction, form
 
 log = logging.getLogger(__name__)
 
@@ -240,7 +240,8 @@ def simulate(spec: BacktestSpec, tape: Tape, start: int | None = None, end: int 
                 if pos.is_open:
                     pending.append((key, intent.side, abs(pos.qty), f"exit:{intent.reason}"))
             else:
-                size = min(max(intent.size, 0) * size_mult * conviction(vote.direction), 1)
+                size = min(max(intent.size, 0) * size_mult * conviction(vote.direction)
+                           * form(ledger.recent, ledger.budget), 1)
                 pending.append((key, intent.side, equity * size / closes[key], intent.reason))
 
     # Mark open positions at the final close; report them rather than pretending they closed.
