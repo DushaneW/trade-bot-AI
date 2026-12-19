@@ -41,6 +41,7 @@ def main() -> None:
     args = parser().parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs full URLs, and Telegram's contain the bot token
     problem = refuse_unprotected(args.host, os.environ.get("QUORUM_PASSWORD"))
     if problem:
         sys.exit(problem)

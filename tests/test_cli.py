@@ -1,6 +1,9 @@
 """The command line."""
+import logging
+
 import pytest
 
+import quorum.__main__ as cli
 from quorum import __version__
 from quorum.__main__ import parser
 
@@ -28,3 +31,12 @@ def test_network_hosts_need_a_password():
     assert "QUORUM_PASSWORD" in refuse_unprotected("0.0.0.0", None)
     assert "QUORUM_PASSWORD" in refuse_unprotected("192.168.1.10", "")
     assert refuse_unprotected("0.0.0.0", "long-password") is None
+
+
+def test_request_urls_stay_out_of_the_log(monkeypatch, tmp_path):
+    """Telegram puts the bot token in the URL, and httpx logs every URL at INFO."""
+    monkeypatch.setattr("sys.argv", ["quorum", "--no-browser", "--data", str(tmp_path)])
+    monkeypatch.setattr(cli.uvicorn, "run", lambda *a, **k: None)
+    monkeypatch.setattr(logging.getLogger("httpx"), "level", logging.NOTSET)
+    cli.main()
+    assert logging.getLogger("httpx").level == logging.WARNING
