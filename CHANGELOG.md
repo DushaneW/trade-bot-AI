@@ -64,6 +64,16 @@ What changed for the people running Quorum. Newest first.
 
 ### Fixed
 
+- The log no longer shows the Telegram bot token. If you ever shared a log, get a new token from @BotFather.
+- `secret.key`, which decrypts the saved API keys, is readable only by its owner on macOS and Linux.
+- The launchers run the installer again when packages are missing or an update needs new ones, instead of
+  stopping with `ModuleNotFoundError`.
+- Depth reads the order book on KuCoin and HTX, and the terminal shows KuCoin's ladder.
+- Notifications reach Discord when Telegram is down, and messages over Telegram's length limit are cut
+  instead of lost.
+- A mistake in one notification setting no longer unpairs Telegram on the way to the error message.
+- The terminal says the exchange did not answer when its reply was garbled, not that the market is unknown.
+- Malformed sign-in requests get the usual refusal instead of a server error.
 - Market buys failed on exchanges that size a market buy in money rather than coins (Coinbase, Gate, HTX,
   Poloniex, XT.com and others). Quorum now passes the last price so ccxt can work out the amount to spend.
 - A closed trade's result now includes the fee paid to open it, not only the fee to close it. Form, Kelly
