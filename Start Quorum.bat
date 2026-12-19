@@ -3,10 +3,11 @@ rem Double-click to start Quorum on Windows. Keep this window open while Quorum 
 setlocal
 cd /d "%~dp0"
 
-if not exist ".venv\Scripts\python.exe" (
-  echo Quorum isn't installed yet. Running the installer first.
-  call install.bat
-  if not exist ".venv\Scripts\python.exe" exit /b 1
+fc /b requirements.txt .venv\installed.txt >nul 2>nul
+if errorlevel 1 (
+  echo Quorum's packages are missing or out of date. Running the installer first.
+  call "%~dp0install.bat"
+  if errorlevel 1 exit /b 1
 )
 
 title Quorum

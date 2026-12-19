@@ -41,6 +41,7 @@ VENV_PY=.venv/bin/python
 
 "$VENV_PY" -m pip install --quiet --upgrade pip
 "$VENV_PY" -m pip install --quiet -r requirements.txt
+cp requirements.txt .venv/installed.txt  # the launcher compares this to spot an unfinished or outdated install
 
 chmod +x start.sh "Start Quorum.command" 2>/dev/null || true
 

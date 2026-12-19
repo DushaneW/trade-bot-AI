@@ -38,6 +38,8 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+rem The launcher compares this copy to spot an unfinished or outdated install.
+copy /y requirements.txt .venv\installed.txt >nul
 
 echo.
 echo  Done. Double-click "Start Quorum.bat" to start it.

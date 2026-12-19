@@ -9,8 +9,8 @@ venv_python() {
   fi
 }
 
-if [ -z "$(venv_python)" ]; then
-  echo "Quorum isn't installed yet. Running the installer first."
+if [ -z "$(venv_python)" ] || ! cmp -s requirements.txt .venv/installed.txt; then
+  echo "Quorum's packages are missing or out of date. Running the installer first."
   bash ./install.sh
 fi
 
