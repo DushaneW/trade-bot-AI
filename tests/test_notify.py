@@ -1,4 +1,5 @@
 """Telegram and Discord: what gets said, and who may give commands."""
+import httpx
 import pytest
 
 from quorum.notify import Notifier
@@ -115,3 +116,33 @@ async def test_summary_counts_the_last_24_hours(notifier, team):
     await engine._execute(rider, key, Side.SELL, rider.ledger.position(key).qty, "out")
     line = next(x for x in notifier.summary().split("\n") if x.startswith("Last 24 hours"))
     assert "2 orders, 1 closed for" in line and "fees" in line
+
+
+HOOK = "https://discord.com/api/webhooks/1/abc"
+
+
+@pytest.fixture
+def both_channels(notifier):
+    notifier.store.set_setting("telegram_token", notifier.vault.seal({"token": TOKEN}))
+    notifier.store.set_setting("telegram_chat", 111)
+    notifier.store.set_setting("discord_webhook", notifier.vault.seal({"url": HOOK}))
+    return notifier
+
+
+@pytest.mark.parametrize("outage", [httpx.ConnectError("down"), httpx.Response(502, text="<html>Bad gateway")])
+async def test_discord_still_hears_when_telegram_is_down(both_channels, outage):
+    heard = []
+
+    def answer(request):
+        if request.url.host == "discord.com":
+            heard.append(request)
+            return httpx.Response(204)
+        if isinstance(outage, Exception):
+            raise outage
+        return outage
+
+    both_channels.http = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    with pytest.raises(RuntimeError, match="Telegram") as failed:
+        await both_channels.send_now("Stop loss hit")
+    assert len(heard) == 1 and TOKEN not in str(failed.value)
+    await both_channels.http.aclose()

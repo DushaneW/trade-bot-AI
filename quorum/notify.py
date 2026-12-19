@@ -45,6 +45,13 @@ def _money(v: float) -> str:
     return f"{v:,.2f}"
 
 
+def _telegram_error(r: httpx.Response) -> str:
+    try:
+        return r.json()["description"]
+    except (ValueError, KeyError, TypeError):  # a proxy or an outage page, not the bot API
+        return f"HTTP {r.status_code}"
+
+
 class Notifier:
     def __init__(self, engine: Engine, lead: Lead, store: Store, vault: Vault, bus: Bus) -> None:
         self.engine, self.lead, self.store, self.vault = engine, lead, store, vault
@@ -146,19 +153,25 @@ class Notifier:
             log.warning("Notification queue full; dropping: %s", text[:80])
 
     async def send_now(self, text: str) -> None:
-        """Deliver to every configured channel; raise if none worked."""
+        """Deliver to every configured channel; raise if any of them failed."""
         token, chat, hook = self.telegram_token, self.telegram_chat, self.discord_url
         if not ((token and chat is not None) or hook):
             raise ConfigError("Connect Telegram (and send the pairing code) or add a Discord webhook first")
         problems = []
         if token and chat is not None:
-            r = await self.http.post(f"{TELEGRAM}/bot{token}/sendMessage", json={"chat_id": chat, "text": text})
-            if r.status_code != 200:
-                problems.append(f"Telegram: {r.json().get('description', r.status_code)}")
+            try:
+                r = await self.http.post(f"{TELEGRAM}/bot{token}/sendMessage", json={"chat_id": chat, "text": text})
+                if r.status_code != 200:
+                    problems.append(f"Telegram: {_telegram_error(r)}")
+            except httpx.HTTPError as exc:
+                problems.append(f"Telegram: {type(exc).__name__}")
         if hook:
-            r = await self.http.post(hook, json={"content": text[:1900], "username": "Quorum"})
-            if r.status_code >= 300:
-                problems.append(f"Discord: HTTP {r.status_code}")
+            try:
+                r = await self.http.post(hook, json={"content": text[:1900], "username": "Quorum"})
+                if r.status_code >= 300:
+                    problems.append(f"Discord: HTTP {r.status_code}")
+            except httpx.HTTPError as exc:
+                problems.append(f"Discord: {type(exc).__name__}")
         if problems:
             self.last_error = "; ".join(problems)
             raise RuntimeError(self.last_error)
