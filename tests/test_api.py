@@ -137,3 +137,9 @@ def test_a_backtest_runs_in_the_background_and_reports_back(with_account):
     assert done["status"] == "done", done.get("error")
     assert set(done["summary"]) == {"return", "buy_hold_return", "max_drawdown", "trades", "win_rate", "sharpe"}
     assert c.get("/api/backtests").json()[0]["id"] == run["id"]
+
+
+def test_malformed_sign_ins_are_refused_not_crashes(tmp_path, monkeypatch):
+    with client(tmp_path, monkeypatch, password="s3cret") as c:
+        assert c.get("/api/state", headers={"cookie": b"quorum_session=\xe9"}).status_code == 401
+        assert c.post("/login", content=b"password=\xff", headers=FORM).status_code == 401

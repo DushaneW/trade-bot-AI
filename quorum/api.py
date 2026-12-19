@@ -125,7 +125,7 @@ def create_app(data_dir: Path | None = None, strategies_dir: Path | None = None)
         if wait:
             note = f'<div class="hint bad">Too many wrong passwords. Try again in {wait_text(wait)}.</div>'
             return HTMLResponse(LOGIN_PAGE.format(error=note), status_code=429)
-        attempt = parse_qs((await request.body()).decode())
+        attempt = parse_qs((await request.body()).decode(errors="replace"))
         if gate.enabled and await gate.check_password((attempt.get("password") or [""])[0], client):
             resp = RedirectResponse("/", status_code=303)
             resp.set_cookie(COOKIE, gate.token(), max_age=MAX_AGE, httponly=True, samesite="strict",

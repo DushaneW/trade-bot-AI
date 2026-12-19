@@ -42,7 +42,7 @@ class Gate:
         return hmac.new(self._key, b"session:" + digest, hashlib.sha256).hexdigest()
 
     def allows(self, cookie: str | None) -> bool:
-        return not self.enabled or (cookie is not None and hmac.compare_digest(cookie, self.token()))
+        return not self.enabled or (cookie is not None and hmac.compare_digest(cookie.encode(), self.token().encode()))
 
     def locked_for(self, client: str) -> float:
         """Seconds this address must wait after too many wrong passwords, 0 when it may try."""
