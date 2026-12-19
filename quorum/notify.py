@@ -104,23 +104,31 @@ class Notifier:
         }
 
     def update(self, data: dict) -> dict:
+        # Check everything before saving anything: a typo in one field must not unpair Telegram.
+        token = str(data.get("telegram_token") or "").strip()
+        if token and not TOKEN_SHAPE.match(token):
+            raise ConfigError("That does not look like a Telegram bot token. It reads like 123456789:AA…")
+        url = str(data.get("discord_webhook") or "").strip()
+        if url and not DISCORD_HOOK.match(url):
+            raise ConfigError("Paste the full webhook URL from Discord: Channel settings, Integrations, Webhooks")
+        hour = data.get("summary_hour")
+        if hour is not None:
+            try:
+                hour = max(0, min(23, int(hour)))
+            except (TypeError, ValueError):
+                raise ConfigError("The summary hour is a whole number from 0 to 23") from None
+
         if "telegram_token" in data:
-            token = str(data["telegram_token"] or "").strip()
-            if token and not TOKEN_SHAPE.match(token):
-                raise ConfigError("That does not look like a Telegram bot token. It reads like 123456789:AA…")
             self.store.set_setting("telegram_token", self.vault.seal({"token": token}) if token else "")
             self.store.set_setting("telegram_chat", None)  # a new bot must be paired again
             self.pair_code = f"{secrets.randbelow(900000) + 100000}" if token else ""
             self._restart_poller()
         if "discord_webhook" in data:
-            url = str(data["discord_webhook"] or "").strip()
-            if url and not DISCORD_HOOK.match(url):
-                raise ConfigError("Paste the full webhook URL from Discord: Channel settings, Integrations, Webhooks")
             self.store.set_setting("discord_webhook", self.vault.seal({"url": url}) if url else "")
         if isinstance(data.get("events"), dict):
             self.store.set_setting("notify_events", {k: bool(data["events"].get(k, True)) for k in EVENTS})
-        if data.get("summary_hour") is not None:
-            self.store.set_setting("summary_hour", max(0, min(23, int(data["summary_hour"]))))
+        if hour is not None:
+            self.store.set_setting("summary_hour", hour)
         return self.settings()
 
     # ------------------------------------------------------------------ lifecycle

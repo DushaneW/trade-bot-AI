@@ -155,3 +155,12 @@ async def test_long_messages_are_cut_to_what_each_channel_takes(both_channels):
     assert telegram["text"].endswith("…")
     await both_channels._reply(111, "x" * 5000)
     assert len(both_channels.http.sent[-1][1]["text"]) == 4096
+
+
+@pytest.mark.parametrize("typo", [{"discord_webhook": "https://example.com/hook"}, {"summary_hour": "evening"}])
+def test_a_typo_in_one_field_saves_none_of_them(both_channels, typo):
+    from quorum.engine import ConfigError
+
+    with pytest.raises(ConfigError):
+        both_channels.update({"telegram_token": "987654321:" + "B" * 35, **typo})
+    assert both_channels.telegram_token == TOKEN and both_channels.telegram_chat == 111
