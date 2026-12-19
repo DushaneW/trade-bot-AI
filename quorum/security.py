@@ -16,7 +16,9 @@ class Vault:
         data_dir.mkdir(parents=True, exist_ok=True)
         key_file = data_dir / "secret.key"
         if not key_file.exists():
+            key_file.touch(mode=0o600)
             key_file.write_bytes(Fernet.generate_key())
+        key_file.chmod(0o600)  # keys written by older versions were readable by every user of the machine
         self._f = Fernet(key_file.read_bytes())
 
     def seal(self, secrets: dict) -> str:
