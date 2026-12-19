@@ -146,3 +146,12 @@ async def test_discord_still_hears_when_telegram_is_down(both_channels, outage):
         await both_channels.send_now("Stop loss hit")
     assert len(heard) == 1 and TOKEN not in str(failed.value)
     await both_channels.http.aclose()
+
+
+async def test_long_messages_are_cut_to_what_each_channel_takes(both_channels):
+    await both_channels.send_now("x" * 5000)
+    telegram, discord = (body for _, body in both_channels.http.sent)
+    assert len(telegram["text"]) == 4096 and len(discord["content"]) == 2000
+    assert telegram["text"].endswith("…")
+    await both_channels._reply(111, "x" * 5000)
+    assert len(both_channels.http.sent[-1][1]["text"]) == 4096

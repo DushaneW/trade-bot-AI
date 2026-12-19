@@ -38,11 +38,16 @@ DISCORD_HOOK = re.compile(r"^https://(?:canary\.|ptb\.)?discord(?:app)?\.com/api
 TOKEN_SHAPE = re.compile(r"^\d{5,}:[\w-]{30,}$")
 EVENTS = {"fills": "Every buy and sell", "stops": "Stop losses", "pauses": "A trader pauses",
           "errors": "Orders that fail", "summary": "Daily summary"}
+TELEGRAM_MAX, DISCORD_MAX = 4096, 2000  # characters per message; longer ones are refused, not cut
 REPEAT_AFTER_S = 600  # the same error is sent at most once per ten minutes
 
 
 def _money(v: float) -> str:
     return f"{v:,.2f}"
+
+
+def _fit(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
 def _telegram_error(r: httpx.Response) -> str:
@@ -160,14 +165,15 @@ class Notifier:
         problems = []
         if token and chat is not None:
             try:
-                r = await self.http.post(f"{TELEGRAM}/bot{token}/sendMessage", json={"chat_id": chat, "text": text})
+                r = await self.http.post(f"{TELEGRAM}/bot{token}/sendMessage",
+                                         json={"chat_id": chat, "text": _fit(text, TELEGRAM_MAX)})
                 if r.status_code != 200:
                     problems.append(f"Telegram: {_telegram_error(r)}")
             except httpx.HTTPError as exc:
                 problems.append(f"Telegram: {type(exc).__name__}")
         if hook:
             try:
-                r = await self.http.post(hook, json={"content": text[:1900], "username": "Quorum"})
+                r = await self.http.post(hook, json={"content": _fit(text, DISCORD_MAX), "username": "Quorum"})
                 if r.status_code >= 300:
                     problems.append(f"Discord: HTTP {r.status_code}")
             except httpx.HTTPError as exc:
@@ -314,7 +320,8 @@ class Notifier:
                 await asyncio.sleep(10)
 
     async def _reply(self, chat: int, text: str) -> None:
-        await self.http.post(f"{TELEGRAM}/bot{self.telegram_token}/sendMessage", json={"chat_id": chat, "text": text})
+        await self.http.post(f"{TELEGRAM}/bot{self.telegram_token}/sendMessage",
+                             json={"chat_id": chat, "text": _fit(text, TELEGRAM_MAX)})
 
     async def _command(self, chat: int, text: str) -> None:
         word, _, rest = text.partition(" ")
