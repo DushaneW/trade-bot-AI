@@ -143,3 +143,17 @@ def test_malformed_sign_ins_are_refused_not_crashes(tmp_path, monkeypatch):
     with client(tmp_path, monkeypatch, password="s3cret") as c:
         assert c.get("/api/state", headers={"cookie": b"quorum_session=\xe9"}).status_code == 401
         assert c.post("/login", content=b"password=\xff", headers=FORM).status_code == 401
+
+
+def test_terminal_tells_an_unknown_market_from_a_silent_exchange(with_account, monkeypatch):
+    from fake_exchange import FakeExchange
+
+    async def garbled(*_):
+        raise ValueError("Expecting value: line 1 column 1")
+
+    c, acc = with_account
+    assert c.get("/api/terminal", params={"key": "nope:BTC/USDT"}).status_code == 404
+    assert c.get("/api/terminal", params={"key": "nonsense"}).status_code == 404
+    monkeypatch.setattr(FakeExchange, "chart", garbled)
+    r = c.get("/api/terminal", params={"key": f"{acc['id']}:BTC/USDT"})
+    assert r.status_code == 502 and "did not answer" in r.json()["detail"]

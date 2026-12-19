@@ -322,10 +322,11 @@ def create_app(data_dir: Path | None = None, strategies_dir: Path | None = None)
 
     @app.get("/api/terminal")
     async def terminal(key: str, tf: str | None = None) -> dict:
+        account_id, _, symbol = key.partition(":")
+        if not symbol or account_id not in engine.accounts:
+            raise HTTPException(404, f"No such market: {key}")
         try:
             return await engine.terminal(key, tf)
-        except (KeyError, ValueError) as exc:
-            raise HTTPException(404, f"No such market: {key}") from exc
         except Exception as exc:
             raise HTTPException(502, f"The exchange did not answer: {exc}") from exc
 
