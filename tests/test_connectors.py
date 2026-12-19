@@ -1,10 +1,11 @@
 """Connector logic that can be checked without a network: the fake exchange, ccxt parsing and faked broker APIs."""
+import ccxt.async_support as ccxt
 import httpx
 import pytest
 from fake_exchange import FakeExchange
 
 from quorum.connectors import build
-from quorum.connectors.crypto import _fees, _reason
+from quorum.connectors.crypto import CryptoConnector, _fees, _reason
 from quorum.connectors.stocks import AlpacaConnector
 from quorum.models import Side
 
@@ -173,3 +174,19 @@ def test_setup_asks_for_a_passphrase_exactly_where_the_exchange_needs_one():
         needed = getattr(ccxt, venue)().requiredCredentials
         assert bool(needed.get("password")) == (venue in NEEDS_PASSPHRASE), venue
         assert not any(needed.get(k) for k in ("uid", "login", "privateKey", "walletAddress")), venue
+
+
+async def test_order_book_falls_back_to_a_depth_the_venue_accepts(monkeypatch):
+    """KuCoin takes only 20 or 100 levels and answers anything else with a plain ExchangeError."""
+    conn = CryptoConnector("kucoin")
+
+    async def fetch(symbol, limit=None):
+        if limit not in (20, 100):
+            raise ccxt.ExchangeError("limit argument must be 20 or 100")
+        return {"bids": [[99.9, 3]], "asks": [[100.1, 1]]}
+
+    monkeypatch.setattr(conn.ex, "fetch_order_book", fetch)
+    monkeypatch.setattr(conn, "_markets_loaded", True)
+    assert await conn.order_book("BTC/USDT") == {"bids": [[99.9, 3.0]], "asks": [[100.1, 1.0]]}
+    assert (await conn.extras("BTC/USDT"))["book_imbalance"] == 0.5
+    await conn.close()

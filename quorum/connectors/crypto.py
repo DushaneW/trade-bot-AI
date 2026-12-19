@@ -17,7 +17,9 @@ STOP_LIMIT_ROOM = 0.01  # a stop-limit may fill up to 1% past its trigger, so a 
 BOOK_DEPTH = 0.005      # order-book imbalance counts resting size within 0.5% of the mid price
 CHART_TIMEFRAMES = ("1m", "5m", "15m", "1h", "4h", "1d")
 TRADES_PER_REQUEST = 1000
-BOOK_LEVELS = (500, 100, None)  # the terminal's ladder wants depth; the first one the venue accepts wins
+# Venues accept only their own depth steps. The first one that works wins; None asks for the default.
+BOOK_LEVELS = (500, 100, None)   # the terminal's ladder wants depth
+NEAR_LEVELS = (50, 100, None)    # the imbalance reading needs only the levels near the mid price
 
 
 def _reason(exc: Exception) -> str:
@@ -244,8 +246,8 @@ class CryptoConnector(Connector):
         await self._markets()
         out: dict[str, float] = {}
         try:
-            book = await self.ex.fetch_order_book(symbol, 50)
-            if book["bids"] and book["asks"]:
+            book = await self._book(symbol, NEAR_LEVELS)
+            if book and book["bids"] and book["asks"]:
                 mid = (book["bids"][0][0] + book["asks"][0][0]) / 2
                 bid = sum(level[1] for level in book["bids"] if level[0] >= mid * (1 - BOOK_DEPTH))
                 ask = sum(level[1] for level in book["asks"] if level[0] <= mid * (1 + BOOK_DEPTH))
@@ -280,14 +282,17 @@ class CryptoConnector(Connector):
         rows = await self.ex.fetch_ohlcv(symbol, timeframe, limit=limit)
         return [Candle(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5] or 0)) for r in rows]
 
-    async def order_book(self, symbol: str) -> dict[str, list[list[float]]] | None:
-        for depth in BOOK_LEVELS:
+    async def _book(self, symbol: str, depths: tuple[int | None, ...]) -> dict | None:
+        for depth in depths:
             try:
-                book = await self.ex.fetch_order_book(symbol, depth)
-                break
-            except ccxt.BadRequest:
-                continue  # venues accept only their own depth steps; the last try asks for the default
-        else:
+                return await self.ex.fetch_order_book(symbol, depth)
+            except ccxt.ExchangeError:  # KuCoin rejects a depth with this one, not with BadRequest
+                continue
+        return None
+
+    async def order_book(self, symbol: str) -> dict[str, list[list[float]]] | None:
+        book = await self._book(symbol, BOOK_LEVELS)
+        if book is None:
             return None
         return {side: [[float(level[0]), float(level[1])] for level in book[side]] for side in ("bids", "asks")}
 
